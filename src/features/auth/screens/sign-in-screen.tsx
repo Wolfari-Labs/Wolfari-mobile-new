@@ -1,0 +1,137 @@
+import { Redirect, router, useLocalSearchParams } from "expo-router";
+import { CircleCheck, CircleAlert, Lock, Mail, Ticket } from "lucide-react-native";
+import { useEffect, useRef, useState } from "react";
+import { Keyboard, View, type TextInputInstance } from "react-native";
+
+import { pendingInvitation } from "@/features/trips/pending-invitation";
+import { Button, Callout, Display, Hand, LinkText, Mark, Screen, Text, TextField, Wolfi } from "@/shared/ui";
+import { authErrorMessage } from "../auth-errors";
+import { AuthBack, OrLine, PromptLink } from "../components/auth-parts";
+import { useSession } from "../session/session-provider";
+import { validateLogin, type AuthFieldErrors } from "../validation";
+
+const home = () => (pendingInvitation.get() ? ("/invitation" as const) : ("/(tabs)" as const));
+
+export default function SignInScreen() {
+  const { notice } = useLocalSearchParams<{ notice?: string }>();
+  const { signIn, status } = useSession();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [errors, setErrors] = useState<AuthFieldErrors>({});
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const submitting = useRef(false);
+  const mounted = useRef(true);
+  const passwordInput = useRef<TextInputInstance>(null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  async function submit() {
+    if (submitting.current) return;
+    const fieldErrors = validateLogin(email, password);
+    setErrors(fieldErrors);
+    setError(null);
+    if (Object.keys(fieldErrors).length) return;
+    submitting.current = true;
+    setLoading(true);
+    Keyboard.dismiss();
+    try {
+      await signIn({ email, password });
+      if (mounted.current) {
+        setPassword("");
+        router.replace(home());
+      }
+    } catch (cause) {
+      if (mounted.current) setError(authErrorMessage(cause));
+    } finally {
+      submitting.current = false;
+      if (mounted.current) setLoading(false);
+    }
+  }
+
+  // The form is not a second landing page for an existing session.
+  if (status === "authenticated") return <Redirect href={home()} />;
+
+  return (
+    <Screen gap={18}>
+      <AuthBack />
+      <View className="h-[170px] items-center justify-end overflow-hidden rounded-spotlight bg-sun-soft">
+        <Hand tone="ink" size={22} rotate={-6} style={{ position: "absolute", left: 18, top: 20 }}>
+          rất vui gặp lại!
+        </Hand>
+        <Wolfi pose="wave" size={150} label="Wolfi vẫy tay chào" style={{ marginBottom: -18 }} />
+      </View>
+      <View className="gap-2">
+        <Display>
+          Chào mừng <Mark>trở lại</Mark>
+        </Display>
+        <Text tone="muted">Chuyến đi của bạn đang chờ.</Text>
+      </View>
+
+      {notice === "password-updated" && (
+        <Callout icon={CircleCheck} tone="success" live>
+          Đã cập nhật mật khẩu. Hãy đăng nhập lại bằng mật khẩu mới.
+        </Callout>
+      )}
+
+      <TextField
+        label="Email"
+        icon={Mail}
+        placeholder="name@example.com"
+        value={email}
+        editable={!loading}
+        error={errors.email}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="email-address"
+        autoComplete="email"
+        textContentType="emailAddress"
+        returnKeyType="next"
+        submitBehavior="submit"
+        maxLength={255}
+        onChangeText={(value) => {
+          setEmail(value);
+          setErrors((current) => ({ ...current, email: undefined }));
+          setError(null);
+        }}
+        onSubmitEditing={() => passwordInput.current?.focus()}
+      />
+      <TextField
+        ref={passwordInput}
+        label="Mật khẩu"
+        icon={Lock}
+        placeholder="••••••••"
+        value={password}
+        editable={!loading}
+        error={errors.password}
+        secureTextEntry
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="current-password"
+        textContentType="password"
+        returnKeyType="go"
+        onSubmitEditing={() => void submit()}
+        onChangeText={(value) => {
+          setPassword(value);
+          setErrors((current) => ({ ...current, password: undefined }));
+          setError(null);
+        }}
+      />
+      <LinkText label="Quên mật khẩu?" align="end" className="-mt-3" disabled={loading} onPress={() => router.push("/forgot-password")} />
+      {error && (
+        <Callout icon={CircleAlert} tone="danger" live>
+          {error}
+        </Callout>
+      )}
+      <Button label="Đăng nhập" loading={loading} onPress={() => void submit()} />
+      <OrLine />
+      <Button label="Nhập mã lời mời" variant="ghost" icon={Ticket} disabled={loading} onPress={() => router.push("/invitation")} />
+      <PromptLink question="Chưa có tài khoản?" action="Tạo tài khoản" disabled={loading} onPress={() => router.replace("/sign-up")} />
+    </Screen>
+  );
+}
