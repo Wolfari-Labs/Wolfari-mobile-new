@@ -1,0 +1,66 @@
+name: Mobile CI and preview
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Preview platform when running from main
+        type: choice
+        options: [android, ios, all]
+        default: android
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify mobile app
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_API_URL: https://ci.invalid/api/v1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - name: Bundle Android, iOS and web
+        run: npm run export:all
+
+  preview:
+    name: Build internal preview
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    environment: preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+      - name: Check preview configuration and build on EAS
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          WOLFARI_EXPECTED_API_URL: ${{ vars.EXPO_PUBLIC_API_URL }}
+          PLATFORM: ${{ inputs.platform || 'android' }}
+        run: |
+          npx --yes eas-cli@latest env:exec preview 'node scripts/check-preview-config.mjs' --non-interactive
+          npx --yes eas-cli@latest build --profile preview --platform "$PLATFORM" --non-interactive --wait
