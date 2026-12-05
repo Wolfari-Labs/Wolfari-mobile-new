@@ -1,0 +1,72 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; img-src data:; worker-src blob:; connect-src data:">
+<title>Đọc tên trên ảnh VietQR</title>
+<script id="worker-source" type="text/plain">
+/* OCR_CORE */
+self.onmessage = async ({ data: { pixels, width, height } }) => {
+  try {
+    const core = await TesseractCore();
+    // The browser decodes base64 natively; a per-character loop takes seconds on a phone.
+    const model = new Uint8Array(await (await fetch('data:application/octet-stream;base64,/* OCR_MODEL */')).arrayBuffer());
+    core.FS.writeFile('/vie.traineddata', model);
+    const api = new core.TessBaseAPI();
+    if (api.Init('/', 'vie', 1) !== 0) throw Error('init');
+    api.SetPageSegMode(11); // Sparse text, common in banking screenshots.
+    const ptr = core._malloc(pixels.byteLength);
+    core.HEAPU8.set(new Uint8Array(pixels), ptr);
+    api.SetImage(ptr, width, height, 4, width * 4);
+    api.SetSourceResolution(200);
+    const text = api.GetUTF8Text();
+    self.postMessage(text.slice(0, 8192));
+  } catch { self.postMessage(''); }
+  self.close(); // Releases this image, heap and model together.
+};
+</script>
+<script>
+  function notify(message) {
+    if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(message));
+    else window.parent.postMessage(message, '*');
+  }
+  let started = false;
+  // `qr`: [x, y, width, height] of the code in image pixels. Its modules are not text; painting it
+  // white makes recognition several times faster and removes junk lines around the name.
+  window.readQrPhoto = async function (imageUrl, qr) {
+    if (started) return;
+    started = true;
+    try {
+      const image = new Image();
+      image.src = imageUrl;
+      await image.decode();
+      // Names on these screens are large; 1400px keeps them sharp at a fraction of the work.
+      const scale = Math.min(1, 1400 / Math.max(image.width, image.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      context.fillStyle = 'white';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      if (Array.isArray(qr) && qr.length === 4 && qr.every(Number.isFinite)) {
+        const pad = 0.04 * Math.max(qr[2], qr[3]);
+        context.fillRect((qr[0] - pad) * scale, (qr[1] - pad) * scale, (qr[2] + 2 * pad) * scale, (qr[3] + 2 * pad) * scale);
+      }
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      const url = URL.createObjectURL(new Blob([document.getElementById('worker-source').textContent], { type: 'text/javascript' }));
+      const worker = new Worker(url);
+      function finish(text) {
+        worker.terminate();
+        URL.revokeObjectURL(url);
+        notify({ type: 'result', text });
+      }
+      worker.onmessage = e => finish(e.data);
+      worker.onerror = () => finish('');
+      window.addEventListener('pagehide', () => worker.terminate(), { once: true });
+      worker.postMessage({ pixels: data.buffer, width: canvas.width, height: canvas.height }, [data.buffer]);
+    } catch { notify({ type: 'result', text: '' }); }
+  };
+  window.addEventListener('message', event => {
+    if (event.source === window.parent && typeof event.data?.image === 'string') window.readQrPhoto(event.data.image, event.data.qr);
+  });
+  notify({ type: 'ready' });
+</script>

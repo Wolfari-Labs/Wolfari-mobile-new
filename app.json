@@ -1,0 +1,93 @@
+{
+  "expo": {
+    "name": "Wolfari-mobile",
+    "slug": "wolfari-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/wolfari-app-icon.png",
+    "scheme": "wolfarimobile",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "icon": "./assets/images/wolfari-app-icon.png",
+      "bundleIdentifier": "com.tan1custeam.wolfarimobile",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#EAF0FF",
+        "foregroundImage": "./assets/images/wolfari-adaptive-foreground.png",
+        "monochromeImage": "./assets/images/wolfari-adaptive-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.tanthanh_67.Wolfarimobile"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/images/wolfari-favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-router",
+        {
+          "asyncRoutes": {
+            "web": false
+          }
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#EAF0FF",
+          "image": "./assets/images/wolfari-splash-icon.png",
+          "imageWidth": 152,
+          "resizeMode": "contain",
+          "dark": {
+            "backgroundColor": "#EAF0FF",
+            "image": "./assets/images/wolfari-splash-icon.png"
+          }
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Cho phép Wolfari chọn ảnh đại diện, ảnh bìa hoặc chứng từ thử nghiệm từ thư viện của bạn.",
+          "cameraPermission": "Cho phép Wolfari dùng camera để quét mã QR chuyển khoản.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Cho phép Wolfari dùng camera để quét mã QR chuyển khoản.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
+      ],
+      "@react-native-community/datetimepicker",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/wolfari-notification.png",
+          "color": "#245CB8"
+        }
+      ],
+      "expo-sharing"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "fa192112-7eac-4ed2-9caa-45089c70faec"
+      }
+    },
+    "owner": "tan1cus-team"
+  }
+}
