@@ -1,5 +1,1 @@
-import { ComingSoon } from "@/features/shell/coming-soon";
-
-export default function PriceWatchRoute() {
-  return <ComingSoon title="Theo dõi giá" />;
-}
+export { default } from "@/features/price-watch/price-watch-screen";
