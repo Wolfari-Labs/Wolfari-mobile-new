@@ -4,6 +4,60 @@ import test from "node:test";
 import { once } from "node:events";
 import { createDevGateway } from "../scripts/dev-gateway.mjs";
 
+test("default web origin supports login and cookie/CSRF refresh with the local backend", async () => {
+  const received = [];
+  const target = http.createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    received.push({ path: request.url, origin: request.headers.origin, body });
+    response.setHeader("Content-Type", "application/json");
+    // The local Gateway checks WEB_ORIGIN before it checks login credentials.
+    if (request.headers.origin !== "http://127.0.0.1:5173") {
+      response.writeHead(403);
+      response.end(JSON.stringify({ error: { code: "PERMISSION_DENIED" }, meta: {} }));
+      return;
+    }
+    if (request.url === "/api/v1/auth/login") {
+      assert.equal(request.headers["x-client-type"], "web");
+      response.setHeader("Set-Cookie", "wolfari_refresh=fixture; HttpOnly; SameSite=Lax; Path=/api/v1/auth");
+    } else {
+      assert.equal(request.headers.cookie, "wolfari_refresh=fixture");
+      if (request.method === "POST") assert.equal(request.headers["x-csrf-token"], "fixture-csrf");
+    }
+    response.end(JSON.stringify({ data: { ok: true }, meta: {} }));
+  });
+  target.listen(0, "127.0.0.1");
+  await once(target, "listening");
+  // Leave webOrigin unset, as in npm run dev:gateway.
+  const bridge = createDevGateway({ target: `http://127.0.0.1:${target.address().port}`, hosts: ["localhost"] });
+  bridge.listen(0, "127.0.0.1");
+  await once(bridge, "listening");
+  const base = `http://127.0.0.1:${bridge.address().port}/api/v1/auth`;
+  const origin = "http://localhost:8081";
+  const headers = { Origin: origin, "X-Client-Type": "web", "Content-Type": "application/json" };
+  try {
+    const preflight = await fetch(`${base}/login`, { method: "OPTIONS", headers: { Origin: origin } });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+    const login = await fetch(`${base}/login`, { method: "POST", headers, body: JSON.stringify({ email: "fixture@example.test", password: "fixture-password" }) });
+    assert.equal(login.status, 200);
+    assert.equal(login.headers.get("access-control-allow-credentials"), "true");
+    const cookie = login.headers.get("set-cookie").split(";")[0];
+    assert.match(login.headers.get("set-cookie"), /HttpOnly; SameSite=Lax/);
+    await login.text();
+    const csrf = await fetch(`${base}/csrf`, { headers: { ...headers, Cookie: cookie } });
+    assert.equal(csrf.status, 200);
+    await csrf.text();
+    const refresh = await fetch(`${base}/refresh`, { method: "POST", headers: { ...headers, Cookie: cookie, "X-CSRF-Token": "fixture-csrf" }, body: "{}" });
+    assert.equal(refresh.status, 200);
+    await refresh.text();
+    assert.deepEqual(received.map(request => request.path), ["/api/v1/auth/login", "/api/v1/auth/csrf", "/api/v1/auth/refresh"]);
+    assert.ok(received.every(request => request.origin === "http://127.0.0.1:5173"));
+  } finally {
+    bridge.close(); bridge.closeAllConnections(); target.close(); target.closeAllConnections();
+  }
+});
+
 test("LAN bridge forwards API writes, supports web CSRF/cookies, and blocks foreign origins and proxy paths", async () => {
   const received = [];
   const target = http.createServer((request, response) => {
