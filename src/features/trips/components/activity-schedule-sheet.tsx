@@ -1,7 +1,7 @@
-import { CircleAlert } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
+import { CircleAlert } from "@/shared/ui/brand-lucide";
 import { Button, Callout, DateTimeField, Eyebrow, Segmented, Sheet } from "@/shared/ui";
 import { cn } from "@/shared/ui/cn";
 import { scheduleDay, UNSCHEDULED, type ScheduleDraft } from "../model/schedule-draft";

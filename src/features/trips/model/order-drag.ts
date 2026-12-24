@@ -56,3 +56,25 @@ export function shiftFor(index: number, from: number, to: number, gap: number) {
   if (from > to && index < from && index >= to) return gap;
   return 0;
 }
+
+/**
+ * Times belong to places in the list, not to rows. How far the time of place `index` moves while
+ * the row `from` is held over `to`: only as much as the rows above it differ in height.
+ */
+export function slotShift(index: number, from: number, to: number, heights: readonly number[]) {
+  "worklet";
+  if (from < 0 || index <= Math.min(from, to) || index > Math.max(from, to)) return 0;
+  return from < to ? heights[index] - heights[from] : heights[from] - heights[index - 1];
+}
+
+/** The lifted card follows a finger sideways, but not its small wobble. */
+export function sideways(dx: number) {
+  return Math.sign(dx) * (Math.abs(dx) < 24 ? Math.abs(dx) * 0.4 : Math.abs(dx) - 14.4);
+}
+
+export type DropTarget = { day: string; x: number; y: number; width: number; height: number };
+
+/** The day under the finger, with a little room around each one. */
+export function targetAt(targets: readonly DropTarget[], x: number, y: number) {
+  return targets.find((box) => x > box.x - 4 && x < box.x + box.width + 4 && y > box.y - 14 && y < box.y + box.height + 14);
+}

@@ -66,8 +66,9 @@ function ActivityForm({ resource, activity, onUseLatest }: { resource: ReturnTyp
   const days = tripDays(trip);
   const [baseVersion] = useState(plan.plan_version);
   const stale = baseVersion !== plan.plan_version;
-  const params = useLocalSearchParams<{ day?: string; title?: string; note?: string; locationId?: string; activityType?: string; duration?: string }>();
+  const params = useLocalSearchParams<{ day?: string; start?: string; title?: string; note?: string; locationId?: string; activityType?: string; duration?: string }>();
   const visitMinutes = Number(params.duration);
+  const firstStart = params.start && /^([01]\d|2[0-3]):[0-5]\d$/.test(params.start) ? params.start : "08:00";
   const command = useCommand();
   const [name, setName] = useState(activity?.title ?? params.title ?? "");
   const initialNote = activity?.description ?? params.note ?? "";
@@ -87,13 +88,13 @@ function ActivityForm({ resource, activity, onUseLatest }: { resource: ReturnTyp
         : days[0];
   const [day, setDay] = useState(initialDay);
   const [timed, setTimed] = useState(activity ? !!activity.starts_at : initialDay !== UNSCHEDULED);
-  const [start, setStart] = useState(activity?.starts_at ? timeLabel(activity.starts_at, trip.timezone) : "08:00");
+  const [start, setStart] = useState(activity?.starts_at ? timeLabel(activity.starts_at, trip.timezone) : firstStart);
   const [end, setEnd] = useState(
     activity?.ends_at
       ? timeLabel(activity.ends_at, trip.timezone)
       : Number.isInteger(visitMinutes) && visitMinutes > 0 && visitMinutes < 16 * 60
-        ? `${String(8 + Math.floor(visitMinutes / 60)).padStart(2, "0")}:${String(visitMinutes % 60).padStart(2, "0")}`
-        : "09:00",
+        ? shiftTime(firstStart, visitMinutes)
+        : shiftTime(firstStart, 60),
   );
   // Until the end is picked by hand, it follows the start and keeps the activity's length.
   const [endTouched, setEndTouched] = useState(!!activity?.ends_at);
