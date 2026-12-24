@@ -1,10 +1,10 @@
 import { Redirect, router, useLocalSearchParams } from "expo-router";
-import { CircleCheck, CircleAlert, Lock, Mail, Ticket } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Keyboard, View, type TextInputInstance } from "react-native";
 
+import { CircleCheck, CircleAlert, Lock, Mail, Ticket } from "@/shared/ui/brand-lucide";
 import { pendingInvitation } from "@/features/trips/pending-invitation";
-import { Button, Callout, Display, Hand, LinkText, Mark, Screen, Text, TextField, Wolfi } from "@/shared/ui";
+import { Button, Callout, Display, EmptyScene, Hand, LinkText, Mark, Screen, Text, TextField } from "@/shared/ui";
 import { authErrorMessage } from "../auth-errors";
 import { AuthBack, OrLine, PromptLink } from "../components/auth-parts";
 import { useSession } from "../session/session-provider";
@@ -61,10 +61,10 @@ export default function SignInScreen() {
     <Screen gap={18}>
       <AuthBack />
       <View className="h-[170px] items-center justify-end overflow-hidden rounded-spotlight bg-sun-soft">
-        <Hand tone="ink" size={22} rotate={-6} style={{ position: "absolute", left: 18, top: 20 }}>
+        <Hand tone="ink" size={22} rotate={-6} style={{ position: "absolute", left: 14, top: 14, width: 92 }}>
           rất vui gặp lại!
         </Hand>
-        <Wolfi pose="wave" size={150} label="Wolfi vẫy tay chào" style={{ marginBottom: -18 }} />
+        <EmptyScene name="trips" size={170} on="sunSoft" style={{ marginBottom: 6 }} />
       </View>
       <View className="gap-2">
         <Display>

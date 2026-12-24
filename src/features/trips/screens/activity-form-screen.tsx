@@ -1,11 +1,12 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { Check, ChevronDown, CircleAlert, MapPin, RefreshCw, SlidersHorizontal } from "lucide-react-native";
+import { Check, ChevronDown } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
+import { CircleAlert, MapPin, RefreshCw, SlidersHorizontal } from "@/shared/ui/brand-lucide";
 import { useCommand } from "@/shared/hooks/use-command";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { Button, Callout, Chip, DateTimeField, EmptyState, Eyebrow, ResourceState, Screen, Segmented, Sheet, Switch, TextField, toast, TopBar, Wolfi } from "@/shared/ui";
+import { Button, Callout, Chip, DateTimeField, EmptyState, Eyebrow, ResourceState, Screen, Segmented, Sheet, Switch, TextField, toast, TopBar } from "@/shared/ui";
 import { cn } from "@/shared/ui/cn";
 import { DayChips, shiftTime } from "../components/activity-schedule-sheet";
 import { PlaceNumber } from "../components/activity-row";
@@ -47,7 +48,7 @@ export default function ActivityFormScreen() {
       <Screen>
         <TopBar title={title} close onBack={() => close(resource.id)} />
         <EmptyState
-          art={<Wolfi pose="sad" size={120} />}
+          scene={activityId && !activity ? "lost" : "day"}
           title={activityId && !activity ? "Hoạt động không còn trong lịch" : "Kế hoạch của nhóm"}
           body={activityId && !activity ? "Có thể một thành viên đã gỡ hoạt động này. Hãy quay lại lịch trình mới nhất." : "Bạn chưa có quyền chỉnh sửa lịch trình này."}
         >
