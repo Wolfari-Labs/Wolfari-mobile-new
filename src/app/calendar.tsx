@@ -1,5 +1,10 @@
-import { ComingSoon } from "@/features/shell/coming-soon";
+import { AuthGate } from "@/features/auth/session/auth-gate";
+import CalendarScreen from "@/features/calendar/calendar-screen";
 
 export default function CalendarRoute() {
-  return <ComingSoon title="Lịch chuyến đi" />;
+  return (
+    <AuthGate>
+      <CalendarScreen />
+    </AuthGate>
+  );
 }
