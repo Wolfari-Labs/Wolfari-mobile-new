@@ -1,6 +1,6 @@
-import { CircleAlert } from "lucide-react-native";
 import { ActivityIndicator, View } from "react-native";
 
+import { CircleAlert } from "@/shared/ui/brand-lucide";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { Button } from "./button";
 import { Callout } from "./callout";

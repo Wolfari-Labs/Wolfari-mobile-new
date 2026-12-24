@@ -7,9 +7,11 @@ import { createOrderSession } from "../order-session";
 import type { Activity, Plan, Trip } from "../types";
 import { sortedActivities } from "../utils";
 import { conflictingOrderTimes } from "../model/order-times";
-import { pathKm, planDay, shortestOrder } from "../model/auto-schedule";
+import { activityMinutes, pathKm, planDay, shortestOrder } from "../model/auto-schedule";
 import type { LatLng } from "../model/place";
 import {
+  keepSlotTimes,
+  movedToDay,
   placeInDay,
   sameSchedule,
   scheduleDay,
@@ -133,8 +135,14 @@ export function useItineraryEditor({
   );
   const locked = busy || state.loading || state.conflict || state.uncertain || !state.plan?.permissions.can_edit;
 
+  /** Length of an activity: as stored, else as staged, else usual for its type. */
+  const minutesOf = (activity: Activity) => {
+    const stored = state.plan?.activities.find((item) => item.id === activity.id);
+    return activityMinutes(stored?.starts_at ? stored : activity);
+  };
+
   /** Stages a schedule; returns a message when it cannot be applied right now. */
-  function applySchedule(activity: Activity, draft: ScheduleDraft): string | undefined {
+  function applySchedule(activity: Activity, draft: ScheduleDraft, follow = true): string | undefined {
     const original = state.plan?.activities.find((item) => item.id === activity.id);
     if (!original) return "Hoạt động không còn trong kế hoạch. Hãy tải bản mới.";
     if (locked) return "Chưa đổi được lịch lúc này: kế hoạch đang tải hoặc vừa thay đổi. Hãy tải bản mới rồi thử lại.";
@@ -154,7 +162,7 @@ export function useItineraryEditor({
       const placed = placeInDay(dayItems, original.id);
       if (placed.join() !== ids.join()) session.reorder(ids, placed);
     }
-    if (before !== target) onDay(target);
+    if (follow && before !== target) onDay(target);
     return undefined;
   }
 
@@ -314,10 +322,28 @@ export function useItineraryEditor({
       setIsDragging(value);
       if (value) session.cancelRead();
     },
-    reorderDay: (ids: string[]) =>
+    /** New order for the day on screen. The times stay in their places, the activities trade them. */
+    reorderDay: (ids: string[]) => {
+      if (locked) return;
+      const next = { ...drafts };
+      for (const [id, draft] of keepSlotTimes(activities, ids, day, minutesOf)) {
+        const stored = state.plan?.activities.find((item) => item.id === id);
+        const back = stored && (draft.kind === "timed" ? !!stored.starts_at && Date.parse(stored.starts_at) === Date.parse(draft.starts_at) : sameSchedule(stored, draft));
+        if (back) delete next[id];
+        else next[id] = draft;
+      }
+      setDrafts(next);
       session.reorder(
         activities.map((item) => item.id),
         ids,
-      ),
+      );
+    },
+    /** Moves an activity to another day at the same time of day; the day on screen stays. */
+    sendToDay: (id: string, target: string) => {
+      const activity = activities.find((item) => item.id === id);
+      return activity && applySchedule(activity, movedToDay(activity, target, timezone, minutesOf(activity)), false);
+    },
+    /** How many activities each day holds, staged changes included. */
+    countOn: (target: string) => ordered.filter((item) => scheduleDay(shownOf(item), timezone) === target).length,
   };
 }

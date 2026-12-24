@@ -1,9 +1,10 @@
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
-import { Camera, Check, CircleAlert, Info, X } from "lucide-react-native";
+import { Check, X } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 
+import { Camera, CircleAlert, Info } from "@/shared/ui/brand-lucide";
 import type { PaymentQr } from "@/features/payments/model/payment-qr";
 import { errorMessage } from "@/shared/api/errors";
 import { useApi } from "@/shared/api/use-api";

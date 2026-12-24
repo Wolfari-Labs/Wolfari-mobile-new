@@ -1,5 +1,10 @@
-import { ComingSoon } from "@/features/shell/coming-soon";
+import { AuthGate } from "@/features/auth/session/auth-gate";
+import CreateTripScreen from "@/features/trips/screens/create-trip-screen";
 
 export default function CreateTripRoute() {
-  return <ComingSoon title="Tạo chuyến đi" />;
+  return (
+    <AuthGate>
+      <CreateTripScreen />
+    </AuthGate>
+  );
 }

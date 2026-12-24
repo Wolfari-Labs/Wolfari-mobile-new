@@ -21,9 +21,10 @@ test("notification time reads naturally", () => {
 });
 
 test("notification look follows the type", () => {
-  assert.equal(notificationLook("TRIP_INVITATION").icon, "ticket");
-  assert.equal(notificationLook("PACKING_ASSIGNED").icon, "backpack");
-  assert.equal(notificationLook("PRICE_DROP").icon, "plane");
-  assert.equal(notificationLook("CONTRIBUTION_RECEIVED").icon, "wallet");
+  assert.equal(notificationLook("TRIP_INVITATION").icon, "invitation");
+  assert.equal(notificationLook("PACKING_ASSIGNED").icon, "packing");
+  assert.equal(notificationLook("PRICE_DROP").icon, "price");
+  assert.equal(notificationLook("CONTRIBUTION_RECEIVED").icon, "fund");
+  assert.equal(notificationLook("CLOSURE_CONFIRMED").icon, "closure");
   assert.equal(notificationLook("SOMETHING_ELSE").icon, "bell");
 });

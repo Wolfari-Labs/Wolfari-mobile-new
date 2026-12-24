@@ -1,7 +1,8 @@
-import { Eye, EyeOff, type LucideIcon } from "lucide-react-native";
+import { EyeOff, type LucideIcon } from "lucide-react-native";
 import { useState, type ReactNode, type Ref } from "react";
 import { Pressable, Text, TextInput, View, type TextInputInstance, type TextInputProps } from "react-native";
 
+import { Eye } from "@/shared/ui/brand-lucide";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { cn } from "./cn";
 

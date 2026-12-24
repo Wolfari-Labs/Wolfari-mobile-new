@@ -13,6 +13,8 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { SessionProvider } from "@/features/auth/session/session-provider";
 import { PushRegistration } from "@/features/notifications/push-registration";
+import { BrandSplash } from "@/features/shell/brand-splash";
+import { PageOpenerProvider, usePageOpener } from "@/features/shell/page-opener";
 import { useAccessibilityPreferences } from "@/shared/hooks/use-accessibility-preferences";
 import { ThemeProvider, useTheme } from "@/shared/theme/theme-provider";
 import { Toaster } from "@/shared/ui/toast";
@@ -22,13 +24,15 @@ SplashScreen.preventAutoHideAsync().catch(() => undefined);
 function AppStack() {
   const { scheme, colors } = useTheme();
   const { reduceMotion } = useAccessibilityPreferences();
+  const { flight } = usePageOpener();
   return (
     <>
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       <Stack
         screenOptions={{
           headerShown: false,
-          animation: reduceMotion ? "none" : "default",
+          // While an overlay covers the screen, the route changes unseen underneath.
+          animation: reduceMotion || flight?.blocking ? "none" : "default",
           contentStyle: { backgroundColor: colors.background },
         }}
       />
@@ -59,8 +63,11 @@ export default function RootLayout() {
         <ThemeProvider>
           <SessionProvider>
             <PushRegistration />
-            <AppStack />
+            <PageOpenerProvider>
+              <AppStack />
+            </PageOpenerProvider>
             <Toaster />
+            <BrandSplash />
           </SessionProvider>
         </ThemeProvider>
       </SafeAreaProvider>

@@ -1,10 +1,9 @@
 import { Redirect } from "expo-router";
-import { CloudOff } from "lucide-react-native";
 import { Fragment, type PropsWithChildren } from "react";
 import { ActivityIndicator, View } from "react-native";
 
 import { useTheme } from "@/shared/theme/theme-provider";
-import { Button, EmptyState, Wolfi } from "@/shared/ui";
+import { Button, EmptyState } from "@/shared/ui";
 import { useSession } from "./session-provider";
 
 /** Shows children only with a signed-in profile; guests go to sign-in. */
@@ -23,8 +22,8 @@ export function AuthGate({ children }: PropsWithChildren) {
     return (
       <View className="flex-1 justify-center bg-background px-6">
         <EmptyState
-          icon={CloudOff}
-          art={<Wolfi pose="sad" size={120} />}
+          size="page"
+          scene="offline"
           title="Chưa kết nối được Wolfari"
           body={error ?? "Kiểm tra mạng rồi thử lại."}
         >

@@ -1,8 +1,10 @@
 import { Image } from "expo-image";
-import { ArrowDownLeft, ArrowUpRight, CalendarClock, CircleAlert, FileText, HandCoins, Pencil, Receipt, Share2 } from "lucide-react-native";
-import { useState } from "react";
+import { ArrowDownLeft, ArrowUpRight, FileText } from "lucide-react-native";
+import { useEffect, useState } from "react";
+import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withDelay, withSpring } from "react-native-reanimated";
 import { Pressable, Text, View } from "react-native";
 
+import { CalendarClock, CircleAlert, HandCoins, Pencil, Receipt, Share2 } from "@/shared/ui/brand-lucide";
 import { dayTitle } from "@/features/trips/model/day-plan";
 import type { Membership } from "@/features/trips/types";
 import { dateKey } from "@/features/trips/utils";
@@ -10,6 +12,7 @@ import { ApiError } from "@/shared/api/api-client";
 import { useApi } from "@/shared/api/use-api";
 import { presentPrivateFile } from "@/shared/files/private-file";
 import { blobDataUrl, privateFileName } from "@/shared/files/private-file-model";
+import { useAccessibilityPreferences } from "@/shared/hooks/use-accessibility-preferences";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { Avatar } from "@/shared/ui/avatar";
 import { Badge, IconTile } from "@/shared/ui/badge";
@@ -37,11 +40,13 @@ function Status({ status }: { status: string }) {
 
 /* ───────────────────────── Expenses ───────────────────────── */
 
-function ExpenseCard({ row, recorder, onPress }: { row: Expense; recorder: string; onPress(): void }) {
+function ExpenseCard({ row, recorder, fresh, onPress }: { row: Expense; recorder: string; fresh: boolean; onPress(): void }) {
   const { colors } = useTheme();
+  const grow = useGrowIn(fresh);
   const look = categoryLook(row.category, row.title);
   const struck = row.status === "REJECTED" || row.status === "REVERSED";
   return (
+    <Animated.View style={grow}>
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${row.title}, ${money(row.amount)}, ${statusLook(row.status).label}`}
@@ -66,7 +71,20 @@ function ExpenseCard({ row, recorder, onPress }: { row: Expense; recorder: strin
         {row.status === "CONFIRMED" ? "−" : ""}{money(row.amount)}
       </Text>
     </Pressable>
+    </Animated.View>
   );
+}
+
+/** A row added while the list is open grows in once the drop has left the balance card. */
+function useGrowIn(fresh: boolean) {
+  const { reduceMotion, motionReady } = useAccessibilityPreferences();
+  const [animate] = useState(fresh);
+  const t = useSharedValue(animate ? 0 : 1);
+  useEffect(() => {
+    if (!animate || !motionReady) return;
+    t.set(reduceMotion ? 1 : withDelay(340, withSpring(1, { stiffness: 210, damping: 15, reduceMotion: ReduceMotion.Never })));
+  }, [animate, motionReady, reduceMotion, t]);
+  return useAnimatedStyle(() => ({ opacity: Math.min(1, t.get() * 2), transform: [{ scale: 0.7 + 0.3 * t.get() }] }));
 }
 
 /** Expenses grouped by the day they were paid (web ExpenseList), newest day first. */
@@ -82,6 +100,8 @@ export function ExpenseList({ expenses, fund, timezone, actor, locked, members, 
   onAdd?: () => void;
 }) {
   const [selected, setSelected] = useState<Expense>();
+  // Rows there when the list opened came with the page; only later ones are new.
+  const [known] = useState(() => new Set(expenses.map((row) => row.id)));
   const recorderOf = (row: Expense) => members.find((member) => member.user_id === row.created_by_user_id)?.display_name || who(row.created_by_user_id);
   if (!expenses.length)
     return (
@@ -104,7 +124,7 @@ export function ExpenseList({ expenses, fund, timezone, actor, locked, members, 
               đã chi {money(sum(rows.filter((row) => row.status === "CONFIRMED").map((row) => row.amount)))}
             </Text>
           </View>
-          {rows.map((row) => <ExpenseCard key={row.id} row={row} recorder={recorderOf(row)} onPress={() => setSelected(row)} />)}
+          {rows.map((row) => <ExpenseCard key={row.id} row={row} recorder={recorderOf(row)} fresh={!known.has(row.id)} onPress={() => setSelected(row)} />)}
         </View>
       ))}
       {selected && (

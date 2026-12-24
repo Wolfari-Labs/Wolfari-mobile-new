@@ -1,6 +1,7 @@
-import { CircleAlert, CircleCheck, Hourglass } from "lucide-react-native";
+import { Hourglass } from "lucide-react-native";
 import { Text, View } from "react-native";
 
+import { CircleAlert, CircleCheck } from "@/shared/ui/brand-lucide";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { Button } from "@/shared/ui/button";
 import { Callout } from "@/shared/ui/callout";

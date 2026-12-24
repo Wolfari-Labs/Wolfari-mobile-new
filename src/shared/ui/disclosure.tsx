@@ -1,7 +1,8 @@
-import { ChevronDown, Info } from "lucide-react-native";
+import { ChevronDown } from "lucide-react-native";
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
+import { Info } from "@/shared/ui/brand-lucide";
 import { useTheme } from "@/shared/theme/theme-provider";
 
 /**

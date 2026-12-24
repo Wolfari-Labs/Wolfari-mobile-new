@@ -1,9 +1,9 @@
 import { Image } from "expo-image";
 import { openURL } from "expo-linking";
-import { BadgeCheck, MapPin, Shirt } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
+import { BadgeCheck, MapPin, Shirt } from "@/shared/ui/brand-lucide";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { cn } from "@/shared/ui/cn";
 import { durationLabel } from "../model/place";

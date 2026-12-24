@@ -1,7 +1,8 @@
-import { CalendarDays, ChevronDown, Clock } from "lucide-react-native";
+import { ChevronDown } from "lucide-react-native";
 import { useState } from "react";
 import { Keyboard, Pressable, Text, View } from "react-native";
 
+import { CalendarDays, Clock } from "@/shared/ui/brand-lucide";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { cn } from "../cn";
 import { DateTimePickerDialog } from "./picker";

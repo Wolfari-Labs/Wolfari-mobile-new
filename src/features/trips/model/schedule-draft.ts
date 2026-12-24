@@ -1,5 +1,5 @@
 import type { Activity } from "../types";
-import { activityDay, dateKey } from "../utils.ts";
+import { activityDay, dateKey, localTimestamp, timeLabel } from "../utils.ts";
 
 /** A staged schedule change made in the itinerary editor, saved with the order. */
 export type ScheduleDraft =
@@ -88,4 +88,38 @@ export function placeInDay(dayItems: readonly Activity[], movedId: string): stri
   }
   next.splice(index, 0, movedId);
   return next;
+}
+
+/**
+ * Reordering one day keeps its times where they are: the first activity of the new order starts at
+ * the first time, and so on. Each keeps its own length (`minutes`). Only changed ones are returned.
+ */
+export function keepSlotTimes(
+  dayItems: readonly Activity[],
+  orderedIds: readonly string[],
+  day: string,
+  minutes: (activity: Activity) => number,
+): Map<string, ScheduleDraft> {
+  const changes = new Map<string, ScheduleDraft>();
+  if (day === UNSCHEDULED) return changes;
+  dayItems.forEach((slot, index) => {
+    const item = dayItems.find((candidate) => candidate.id === orderedIds[index]);
+    const start = slot.starts_at ? Date.parse(slot.starts_at) : undefined;
+    if (!item || start === (item.starts_at ? Date.parse(item.starts_at) : undefined)) return;
+    changes.set(
+      item.id,
+      start === undefined
+        ? { kind: "day", date: day }
+        : { kind: "timed", starts_at: new Date(start).toISOString(), ends_at: new Date(start + minutes(item) * 60_000).toISOString() },
+    );
+  });
+  return changes;
+}
+
+/** The same time of day on another day; day-only when there is no time to keep. */
+export function movedToDay(activity: Activity, day: string, timezone: string, minutes: number): ScheduleDraft {
+  if (day === UNSCHEDULED) return { kind: "unscheduled" };
+  const start = activity.starts_at ? localTimestamp(day, timeLabel(activity.starts_at, timezone), timezone) : undefined;
+  if (!start) return { kind: "day", date: day };
+  return { kind: "timed", starts_at: start, ends_at: new Date(Date.parse(start) + minutes * 60_000).toISOString() };
 }

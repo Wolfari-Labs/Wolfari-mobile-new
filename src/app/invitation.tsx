@@ -1,5 +1,1 @@
-import { ComingSoon } from "@/features/shell/coming-soon";
-
-export default function InvitationRoute() {
-  return <ComingSoon title="Lời mời tham gia" />;
-}
+export { default } from "@/features/trips/screens/invitation-screen";

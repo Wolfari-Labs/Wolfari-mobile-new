@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
 
-import { ResourceState, Screen, TopBar } from "@/shared/ui";
+import { ResourceState, Screen, TopBar, useTabArrival, whenLoaded } from "@/shared/ui";
 import type { useTrip } from "../hooks/use-trip";
 import type { Plan, Trip } from "../types";
 import { TripHeader } from "./trip-header";
-import { TRIP_BAR_SPACE, TripTabBar, type TripSection } from "./trip-navigation";
+import { sectionOrder, TRIP_BAR_SPACE, TripTabBar, type TripSection } from "./trip-navigation";
 
 /**
  * One section of the trip workspace: the trip header on top, the floating trip bar below, and
@@ -14,6 +14,7 @@ import { TRIP_BAR_SPACE, TripTabBar, type TripSection } from "./trip-navigation"
 export function TripPage({
   resource,
   section,
+  ready = true,
   gap = 16,
   scrollEnabled,
   footer,
@@ -22,6 +23,8 @@ export function TripPage({
 }: {
   resource: ReturnType<typeof useTrip>;
   section: TripSection;
+  /** False while the section still loads its own data: its blocks fly in once it is there. */
+  ready?: boolean;
   gap?: number;
   scrollEnabled?: boolean;
   /** A pinned action bar (edit modes); it replaces the trip bar while shown. */
@@ -31,10 +34,12 @@ export function TripPage({
   children: (data: { trip: Trip; plan: Plan }) => ReactNode;
 }) {
   const { data } = resource;
+  const arrival = whenLoaded(useTabArrival(sectionOrder(section), !!data && ready));
   return (
     <View className="flex-1 bg-background">
       <Screen
         gap={gap}
+        arrival={arrival}
         bottomInset={footer ? 0 : TRIP_BAR_SPACE}
         footer={footer}
         scrollEnabled={scrollEnabled}
@@ -45,7 +50,7 @@ export function TripPage({
         <ResourceState loading={resource.loading} error={resource.error} hasData={!!data} onRetry={() => void resource.reload()} />
         {data && children(data)}
       </Screen>
-      {data && !footer && <TripTabBar id={resource.id} active={section} />}
+      <TripTabBar visible={data ? !footer : resource.loading ? null : false} />
     </View>
   );
 }

@@ -7,7 +7,6 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
-import Svg, { Path, Rect } from "react-native-svg";
 
 import { useTheme } from "@/shared/theme/theme-provider";
 import { highlighter, light } from "@/shared/theme/tokens";
@@ -33,56 +32,41 @@ export const photos = {
   friends: require("@/assets/photos/friends.webp"),
 } satisfies Record<string, ImageSource>;
 
-export const poses = {
-  wave: require("@/assets/brand/poses/wolfi-wave.png"),
-  happy: require("@/assets/brand/poses/wolfi-happy.png"),
-  peek: require("@/assets/brand/poses/wolfi-peek.png"),
-  map: require("@/assets/brand/poses/wolfi-map.png"),
-  sleep: require("@/assets/brand/poses/wolfi-sleep.png"),
-  sad: require("@/assets/brand/poses/wolfi-sad.png"),
-  wink: require("@/assets/brand/poses/wolfi-wink.png"),
-  surprised: require("@/assets/brand/poses/wolfi-surprised.png"),
+const brand = {
+  mark: require("@/assets/brand/logo/wolfari-mark.png"),
+  wordmark: require("@/assets/brand/logo/wolfari-wordmark.png"),
+  wordmarkDark: require("@/assets/brand/logo/wolfari-wordmark-dark.png"),
 } satisfies Record<string, ImageSource>;
-export type Pose = keyof typeof poses;
 
-/** The wolf app mark: teal tile, white head, sun-yellow ears. */
+/** The Wolfari mark: a compass ringed by four travel companions. */
 export function WolfMark({ size = 40 }: { size?: number }) {
-  const { colors } = useTheme();
   return (
     <View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <Svg width={size} height={size} viewBox="0 0 48 48">
-        <Rect width={48} height={48} rx={14} fill={colors.primary} />
-        <Path d="M11 13l8 9h10l8-9-1 15-12 11-12-11z" fill="#fff" />
-        <Path d="M11 13l8 9-4 5zM37 13l-8 9 4 5z" fill={colors.sun} />
-        <Path
-          d="M20 27.5l2 2M28 27.5l-2 2"
-          stroke="#1b1f24"
-          strokeWidth={2.2}
-          strokeLinecap="round"
-        />
-        <Path d="M21.5 33.5h5L24 36.2z" fill="#1b1f24" />
-      </Svg>
+      <Image source={brand.mark} style={{ width: size, height: size }} contentFit="contain" />
     </View>
   );
 }
 
+/** Mark plus wordmark; the wordmark switches to its light version in dark mode. */
 export function Logo({ size = 36 }: { size?: number }) {
+  const { scheme } = useTheme();
+  const height = Math.round(size * 0.6);
   return (
     <View
       accessible
+      accessibilityRole="image"
       accessibilityLabel="Wolfari"
-      className="flex-row items-center gap-2.5 self-start"
+      className="flex-row items-center gap-2 self-start"
     >
       <WolfMark size={size} />
-      <Text
-        style={{ fontSize: Math.round(size * 0.62), letterSpacing: -0.6 }}
-        className="font-sans-extrabold text-ink"
-      >
-        Wolfari
-      </Text>
+      <Image
+        source={scheme === "dark" ? brand.wordmarkDark : brand.wordmark}
+        style={{ height, aspectRatio: 845 / 194 }}
+        contentFit="contain"
+      />
     </View>
   );
 }
@@ -209,34 +193,6 @@ export function Polaroid({
       >
         {caption}
       </Text>
-    </View>
-  );
-}
-
-/** Wolfi the mascot. Decorative unless a label is given. */
-export function Wolfi({
-  pose,
-  size = 120,
-  label,
-  style,
-}: {
-  pose: Pose;
-  size?: number;
-  label?: string;
-  style?: StyleProp<ViewStyle>;
-}) {
-  return (
-    <View
-      style={[{ width: size, height: size }, style]}
-      accessible={!!label}
-      accessibilityRole={label ? "image" : undefined}
-      accessibilityLabel={label}
-    >
-      <Image
-        source={poses[pose]}
-        style={{ width: size, height: size }}
-        contentFit="contain"
-      />
     </View>
   );
 }

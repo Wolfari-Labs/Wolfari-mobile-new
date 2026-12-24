@@ -1,5 +1,28 @@
 # Wolfari-mobile-new
 
+## Chạy local trên web và Expo Go
+
+Chạy backend ở `http://127.0.0.1:3000`, sau đó mở hai terminal trong thư mục này:
+
+```powershell
+# Terminal 1: cổng API cho web và điện thoại
+npm run dev:gateway
+
+# Terminal 2: web, hoặc dùng npm run start:go cho Expo Go
+npm run web
+```
+
+Để trống `EXPO_PUBLIC_API_URL` khi chạy local. App tự dùng hostname của web hoặc Expo host, cổng `3001`.
+
+Cổng trung gian chỉ nhận các địa chỉ web local được cho phép và chuyển tiếp `Origin` thành `http://127.0.0.1:5173`, khớp `WEB_ORIGIN` của backend local. Nếu backend dùng giá trị khác, đặt đúng giá trị đó trong terminal 1 trước khi chạy cổng trung gian:
+
+```powershell
+$env:WOLFARI_GATEWAY_WEB_ORIGIN = "http://127.0.0.1:5173"
+npm run dev:gateway
+```
+
+Nếu đăng nhập trả `403 PERMISSION_DENIED`, kiểm tra hai giá trị này có khớp nhau và khởi động lại `dev:gateway` sau khi đổi cấu hình. `WEB_ORIGIN` là địa chỉ web backend cho phép, khác với địa chỉ API ở cổng `3000`.
+
 ## CI/CD
 
 GitHub Actions chạy `npm ci`, lint, typecheck, unit/contract test và đóng gói thử Android, iOS, web cho mỗi pull request vào `main` và mỗi lần push lên `main`.

@@ -1,5 +1,10 @@
-import { ComingSoon } from "@/features/shell/coming-soon";
+import { AuthGate } from "@/features/auth/session/auth-gate";
+import NotificationPreferencesScreen from "@/features/notifications/preferences-screen";
 
 export default function NotificationSettingsRoute() {
-  return <ComingSoon title="Cài đặt thông báo" />;
+  return (
+    <AuthGate>
+      <NotificationPreferencesScreen />
+    </AuthGate>
+  );
 }

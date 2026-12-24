@@ -1,12 +1,13 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { CircleAlert, CircleCheck, Hash, Link2, Lock, Mail, ShieldCheck } from "lucide-react-native";
+import { Hash, ShieldCheck } from "lucide-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 
+import { CircleAlert, CircleCheck, Link2, Lock, Mail } from "@/shared/ui/brand-lucide";
 import { ApiError } from "@/shared/api/api-client";
 import { apiClient } from "@/shared/api/client";
 import { useApi } from "@/shared/api/use-api";
-import { Button, Callout, Display, Heading, LinkText, Mark, Screen, Text, TextField, TopBar, Wolfi } from "@/shared/ui";
+import { Button, Callout, Display, EmptyScene, Heading, LinkText, Mark, Screen, Text, TextField, TopBar } from "@/shared/ui";
 import { cn } from "@/shared/ui/cn";
 import { accountToken, isEmailCode, passwordError } from "../account-validation";
 import { createAccountApi } from "../api/account.api";
@@ -209,7 +210,7 @@ export default function PasswordScreen({ mode }: { mode: "request" | "reset" | "
     mode === "request" ? (
       <>
         <AuthBack fallback="/sign-in" />
-        <Wolfi pose="peek" size={130} style={{ alignSelf: "center", marginTop: 4, marginBottom: -6 }} />
+        <EmptyScene name="lock" size={170} on="background" style={{ alignSelf: "center", marginTop: 4 }} />
         <View className="gap-2.5">
           <Display className="text-[30px] leading-[34px]">
             Quên mật khẩu? <Mark>Lấy lại</Mark> trong một phút.

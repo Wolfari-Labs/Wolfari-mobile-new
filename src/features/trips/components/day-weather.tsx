@@ -1,7 +1,8 @@
-import { CalendarClock, Cloud, CloudRain, Snowflake, Sun, type LucideIcon } from "lucide-react-native";
+import { Snowflake, Sun, type LucideIcon } from "lucide-react-native";
 import { useCallback } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 
+import { CalendarClock, Cloud, CloudRain } from "@/shared/ui/brand-lucide";
 import { useResource } from "@/shared/hooks/use-resource";
 import { useTheme } from "@/shared/theme/theme-provider";
 import type { createTripsApi } from "../api/trips.api";

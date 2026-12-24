@@ -2,16 +2,17 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { openURL } from "expo-linking";
 import { router, useLocalSearchParams } from "expo-router";
-import { CalendarDays, CalendarPlus, Check, ChevronLeft, CircleAlert, Clock, Compass, Heart, MapPin, Navigation, Pencil, Shirt } from "lucide-react-native";
+import { Check, ChevronLeft, Navigation } from "lucide-react-native";
 import { useCallback, useState } from "react";
 import { Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { CalendarDays, CalendarPlus, CircleAlert, Clock, Compass, Heart, MapPin, Pencil, Shirt } from "@/shared/ui/brand-lucide";
 import { useApi } from "@/shared/api/use-api";
 import { useCommand } from "@/shared/hooks/use-command";
 import { useResource } from "@/shared/hooks/use-resource";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { Button, Callout, EmptyState, Eyebrow, IconButton, ResourceState, Screen, TopBar, Wolfi } from "@/shared/ui";
+import { Button, Callout, EmptyState, Eyebrow, IconButton, ResourceState, Screen, TopBar } from "@/shared/ui";
 import { PlaceNumber } from "../components/activity-row";
 import { usePlaceSelection } from "../components/place-selection";
 import { useTrip } from "../hooks/use-trip";
@@ -107,7 +108,7 @@ export default function PlaceDetailScreen() {
         <ResourceState loading={resource.loading} error={resource.error} hasData={!!data} onRetry={() => void resource.reload()} />
         {needsSearch && <ResourceState loading={lookup.loading} error={lookup.error} hasData={!!lookup.data} onRetry={() => void lookup.reload()} />}
         {data && !lookup.loading && !lookup.error && (
-          <EmptyState art={<Wolfi pose="surprised" size={120} />} title="Chưa tìm thấy địa điểm" body="Mở bản đồ để chọn lại địa điểm của chuyến đi.">
+          <EmptyState scene="search" title="Chưa tìm thấy địa điểm" body="Mở bản đồ để chọn lại địa điểm của chuyến đi.">
             <Button label="Về bản đồ" variant="secondary" onPress={back} />
           </EmptyState>
         )}

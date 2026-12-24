@@ -1,11 +1,12 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { Check, ChevronDown, CircleAlert, MapPin, RefreshCw, SlidersHorizontal } from "lucide-react-native";
+import { Check, ChevronDown } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
+import { CircleAlert, MapPin, RefreshCw, SlidersHorizontal } from "@/shared/ui/brand-lucide";
 import { useCommand } from "@/shared/hooks/use-command";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { Button, Callout, Chip, DateTimeField, EmptyState, Eyebrow, ResourceState, Screen, Segmented, Sheet, Switch, TextField, toast, TopBar, Wolfi } from "@/shared/ui";
+import { Button, Callout, Chip, DateTimeField, EmptyState, Eyebrow, ResourceState, Screen, Segmented, Sheet, Switch, TextField, toast, TopBar } from "@/shared/ui";
 import { cn } from "@/shared/ui/cn";
 import { DayChips, shiftTime } from "../components/activity-schedule-sheet";
 import { PlaceNumber } from "../components/activity-row";
@@ -47,7 +48,7 @@ export default function ActivityFormScreen() {
       <Screen>
         <TopBar title={title} close onBack={() => close(resource.id)} />
         <EmptyState
-          art={<Wolfi pose="sad" size={120} />}
+          scene={activityId && !activity ? "lost" : "day"}
           title={activityId && !activity ? "Hoạt động không còn trong lịch" : "Kế hoạch của nhóm"}
           body={activityId && !activity ? "Có thể một thành viên đã gỡ hoạt động này. Hãy quay lại lịch trình mới nhất." : "Bạn chưa có quyền chỉnh sửa lịch trình này."}
         >
@@ -65,8 +66,9 @@ function ActivityForm({ resource, activity, onUseLatest }: { resource: ReturnTyp
   const days = tripDays(trip);
   const [baseVersion] = useState(plan.plan_version);
   const stale = baseVersion !== plan.plan_version;
-  const params = useLocalSearchParams<{ day?: string; title?: string; note?: string; locationId?: string; activityType?: string; duration?: string }>();
+  const params = useLocalSearchParams<{ day?: string; start?: string; title?: string; note?: string; locationId?: string; activityType?: string; duration?: string }>();
   const visitMinutes = Number(params.duration);
+  const firstStart = params.start && /^([01]\d|2[0-3]):[0-5]\d$/.test(params.start) ? params.start : "08:00";
   const command = useCommand();
   const [name, setName] = useState(activity?.title ?? params.title ?? "");
   const initialNote = activity?.description ?? params.note ?? "";
@@ -86,13 +88,13 @@ function ActivityForm({ resource, activity, onUseLatest }: { resource: ReturnTyp
         : days[0];
   const [day, setDay] = useState(initialDay);
   const [timed, setTimed] = useState(activity ? !!activity.starts_at : initialDay !== UNSCHEDULED);
-  const [start, setStart] = useState(activity?.starts_at ? timeLabel(activity.starts_at, trip.timezone) : "08:00");
+  const [start, setStart] = useState(activity?.starts_at ? timeLabel(activity.starts_at, trip.timezone) : firstStart);
   const [end, setEnd] = useState(
     activity?.ends_at
       ? timeLabel(activity.ends_at, trip.timezone)
       : Number.isInteger(visitMinutes) && visitMinutes > 0 && visitMinutes < 16 * 60
-        ? `${String(8 + Math.floor(visitMinutes / 60)).padStart(2, "0")}:${String(visitMinutes % 60).padStart(2, "0")}`
-        : "09:00",
+        ? shiftTime(firstStart, visitMinutes)
+        : shiftTime(firstStart, 60),
   );
   // Until the end is picked by hand, it follows the start and keeps the activity's length.
   const [endTouched, setEndTouched] = useState(!!activity?.ends_at);

@@ -1,15 +1,17 @@
 import { router } from "expo-router";
-import { CalendarDays, ChevronLeft, Ellipsis, UserPlus } from "lucide-react-native";
+import { ChevronLeft, Ellipsis, UserPlus } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 
+import { CalendarDays } from "@/shared/ui/brand-lucide";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { IconButton } from "@/shared/ui";
 import { cn } from "@/shared/ui/cn";
 import { shortRange, statusLook } from "../model/trip-display";
 import type { Plan, Trip } from "../types";
 import { activityDay, tripDays } from "../utils";
+import { useLeaveTrip } from "./trip-navigation";
 
 function Ring({ value, size = 18, stroke = 2.5 }: { value: number; size?: number; stroke?: number }) {
   const { colors } = useTheme();
@@ -52,12 +54,13 @@ export function plannedDays(trip: Trip, plan: Plan) {
 /** Trip workspace header (web-new TripHeader): back, name, invite, settings, then fact chips. */
 export function TripHeader({ trip, plan }: { trip: Trip; plan: Plan }) {
   const { colors } = useTheme();
+  const leave = useLeaveTrip();
   const { planned, total } = plannedDays(trip, plan);
   const status = statusLook[trip.lifecycle];
   return (
     <View className="gap-3">
       <View className="flex-row items-center gap-2">
-        <IconButton icon={ChevronLeft} label="Tất cả chuyến đi" variant="ghost" size={36} onPress={() => router.dismissTo("/(tabs)/trips")} />
+        <IconButton icon={ChevronLeft} label="Tất cả chuyến đi" variant="ghost" size={36} onPress={leave} />
         <View className={cn("h-2 w-2 rounded-full", status.tone === "accent" ? "bg-warning" : status.tone === "neutral" ? "bg-muted-foreground" : "bg-primary")} />
         <Text accessibilityRole="header" numberOfLines={1} className="flex-1 font-sans-extrabold text-[19px] tracking-[-0.4px] text-ink">
           {trip.name}

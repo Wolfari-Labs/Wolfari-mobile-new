@@ -48,15 +48,30 @@ export function fromPoi(place: PoiPlace): PlaceItem {
   };
 }
 
+type Credit = { text: string; url: string };
+/**
+ * A saved place's `metadata.attribution` is a `{ text, url }[]` when typed in by hand but the provider's
+ * credit string when saved from a search token, so read whichever the server stored.
+ */
+export function normalizeAttribution(value: unknown): { links: Credit[]; text?: string } {
+  if (typeof value === "string") return { links: [], text: value.trim() ? prettyAttribution(value) : undefined };
+  if (!Array.isArray(value)) return { links: [] };
+  const links = value.flatMap((item): Credit[] =>
+    item && typeof item === "object" && typeof item.text === "string" && typeof item.url === "string" && item.text.trim() ? [{ text: item.text.trim(), url: item.url }] : [],
+  );
+  return { links };
+}
+
 export function fromSaved(location: SelectedLocation): PlaceItem {
+  const credit = normalizeAttribution(location.metadata?.attribution);
   return {
     id: location.id,
     name: location.name,
     address: location.address ?? "",
     latitude: location.latitude === null ? null : Number(location.latitude),
     longitude: location.longitude === null ? null : Number(location.longitude),
-    source: "Kế hoạch chung",
-    attribution: location.metadata?.attribution ?? [],
+    source: credit.text ? `Kế hoạch chung · ${credit.text}` : "Kế hoạch chung",
+    attribution: credit.links,
   };
 }
 

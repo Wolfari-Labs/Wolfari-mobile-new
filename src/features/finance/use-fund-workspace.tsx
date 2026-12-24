@@ -116,7 +116,8 @@ export function useFundWorkspace(trip: Trip | undefined, tripId: string) {
             : undefined,
         });
       } else if (completed.title !== PAYOS_ATTEMPT_TITLE && completed.title !== "Góp quỹ qua MoMo Test") {
-        toast.success(completed.title === "Nhắc xác nhận chốt quỹ" ? "Đã ghi nhận yêu cầu nhắc xác nhận." : `${completed.title}: đã cập nhật quỹ.`);
+        if (completed.title === "Nhắc xác nhận chốt quỹ") toast.success("Đã ghi nhận yêu cầu nhắc xác nhận.");
+        else toast.success("Đã cập nhật quỹ.", { title: completed.title });
       }
     })();
   }, [completed, operationBusy, acknowledge, reload, result, actor, fund, trip, who, userId]);

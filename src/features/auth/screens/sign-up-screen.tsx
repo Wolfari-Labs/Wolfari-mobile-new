@@ -1,10 +1,10 @@
 import { Redirect, router } from "expo-router";
-import { CircleAlert, Lock, Mail, UserRound } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Keyboard, View, type TextInputInstance } from "react-native";
 
+import { CircleAlert, Lock, Mail, UserRound } from "@/shared/ui/brand-lucide";
 import { pendingInvitation } from "@/features/trips/pending-invitation";
-import { Button, Callout, CheckRow, Display, Hand, Screen, Text, TextField, Wolfi } from "@/shared/ui";
+import { Button, Callout, CheckRow, Display, EmptyScene, Hand, Screen, Text, TextField } from "@/shared/ui";
 import { authApi } from "../api/auth.api";
 import { authErrorMessage } from "../auth-errors";
 import { AuthBack, PromptLink } from "../components/auth-parts";
@@ -87,7 +87,7 @@ export default function SignUpScreen() {
         </Text>
       </View>
       <View className="flex-row items-center gap-3 rounded-spotlight bg-accent-soft px-5 py-3">
-        <Wolfi pose="happy" size={84} />
+        <EmptyScene name="invite" size={116} on="accentSoft" />
         <Hand size={20} rotate={-2} style={{ flex: 1 }}>
           rủ cả nhóm vào chung một chuyến đi
         </Hand>

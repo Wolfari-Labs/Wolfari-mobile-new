@@ -1,7 +1,8 @@
 import { Image } from "expo-image";
-import { CircleAlert, Info, UserRound, X } from "lucide-react-native";
+import { X } from "lucide-react-native";
 import { Keyboard, Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
+import { CircleAlert, Info, UserRound } from "@/shared/ui/brand-lucide";
 import { useAccessibilityPreferences } from "@/shared/hooks/use-accessibility-preferences";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { Button } from "@/shared/ui/button";

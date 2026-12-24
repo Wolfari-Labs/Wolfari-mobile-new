@@ -1,12 +1,13 @@
 /** How an inbox item looks: an icon name and a soft tone, picked from its type. */
-export type NotificationLook = { icon: "ticket" | "backpack" | "plane" | "wallet" | "calendar" | "bell"; tone: "sun" | "accent" | "info" | "primary" };
+export type NotificationLook = { icon: "invitation" | "packing" | "price" | "fund" | "closure" | "plan" | "bell"; tone: "sun" | "accent" | "info" | "primary" };
 
 export function notificationLook(type: string): NotificationLook {
-  if (type === "TRIP_INVITATION" || type.includes("INVITATION")) return { icon: "ticket", tone: "sun" };
-  if (type.includes("PACKING")) return { icon: "backpack", tone: "accent" };
-  if (type.startsWith("PRICE_")) return { icon: "plane", tone: "info" };
-  if (/CONTRIBUTION|TRANSFER|CLOSURE|REFUND|FINANCE|EXPENSE/.test(type)) return { icon: "wallet", tone: "primary" };
-  if (/PLAN|ACTIVITY|ITINERARY|REMINDER/.test(type)) return { icon: "calendar", tone: "info" };
+  if (type === "TRIP_INVITATION" || type.includes("INVITATION")) return { icon: "invitation", tone: "sun" };
+  if (type.includes("PACKING")) return { icon: "packing", tone: "accent" };
+  if (type.startsWith("PRICE_")) return { icon: "price", tone: "info" };
+  if (type.includes("CLOSURE")) return { icon: "closure", tone: "primary" };
+  if (/CONTRIBUTION|TRANSFER|REFUND|FINANCE|EXPENSE/.test(type)) return { icon: "fund", tone: "primary" };
+  if (/PLAN|ACTIVITY|ITINERARY|REMINDER/.test(type)) return { icon: "plan", tone: "info" };
   return { icon: "bell", tone: "primary" };
 }
 

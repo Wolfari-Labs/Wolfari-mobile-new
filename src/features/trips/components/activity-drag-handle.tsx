@@ -7,7 +7,7 @@ import { ORDER_HOLD_MS } from "../model/order-drag";
 type DragCallbacks = {
   disabled: boolean;
   onBegin: (pageY: number) => boolean;
-  onMove: (dy: number, pageY: number) => void;
+  onMove: (move: { dx: number; dy: number; x: number; y: number }) => void;
   onEnd: (commit: boolean) => void;
 };
 
@@ -44,7 +44,7 @@ function useOrderDragGesture({ disabled, onBegin, onMove, onEnd, holdMs }: DragC
       })
       .onUpdate((event) => {
         if (started.current && !latest.current.disabled) {
-          latest.current.onMove(event.translationY, event.absoluteY);
+          latest.current.onMove({ dx: event.translationX, dy: event.translationY, x: event.absoluteX, y: event.absoluteY });
         }
       })
       .onFinalize((_event, success) => {

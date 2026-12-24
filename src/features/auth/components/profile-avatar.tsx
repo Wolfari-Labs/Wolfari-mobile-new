@@ -6,8 +6,8 @@ import { useResource } from "@/shared/hooks/use-resource";
 import { Avatar } from "@/shared/ui";
 import type { Profile } from "../types";
 
-/** The signed-in person's avatar: private bytes read in memory (never a token in a URL), else initials. */
-export function ProfileAvatar({ profile, size = 40, ring = true }: { profile: Profile | null; size?: number; ring?: boolean }) {
+/** The signed-in person's avatar: private bytes read in memory (never a token in a URL). */
+export function useProfileAvatar(profile: Profile | null) {
   const api = useApi();
   const avatar = profile?.avatar;
   const version = profile?.version;
@@ -23,5 +23,9 @@ export function ProfileAvatar({ profile, size = 40, ring = true }: { profile: Pr
     !!avatar,
   );
   const current = resource.data?.userId === userId && resource.data?.version === version;
-  return <Avatar name={profile?.full_name || "?"} uri={avatar && current ? resource.data?.uri : undefined} size={size} ring={ring} />;
+  return avatar && current ? resource.data?.uri : undefined;
+}
+
+export function ProfileAvatar({ profile, size = 40, ring = true }: { profile: Profile | null; size?: number; ring?: boolean }) {
+  return <Avatar name={profile?.full_name || "?"} uri={useProfileAvatar(profile)} size={size} ring={ring} />;
 }

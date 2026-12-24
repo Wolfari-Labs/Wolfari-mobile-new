@@ -6,7 +6,10 @@ export function lanAddresses() {
   return Object.values(os.networkInterfaces()).flat().filter(address => address && !address.internal && address.family === "IPv4").map(address => address.address);
 }
 
-export function createDevGateway({ target = "http://127.0.0.1:3000", webOrigin = "http://127.0.0.1:3000", previewPorts = [8081, 8082], hosts = ["localhost", "127.0.0.1", ...lanAddresses()] } = {}) {
+// Match the local web app and the Gateway's WEB_ORIGIN, not the Gateway API port.
+const defaultWebOrigin = "http://127.0.0.1:5173";
+
+export function createDevGateway({ target = "http://127.0.0.1:3000", webOrigin = defaultWebOrigin, previewPorts = [8081, 8082], hosts = ["localhost", "127.0.0.1", ...lanAddresses()] } = {}) {
   const upstream = new URL(target);
   if (upstream.protocol !== "http:" || upstream.hostname !== "127.0.0.1" || upstream.pathname !== "/" || upstream.username || upstream.password || upstream.search || upstream.hash) throw new Error("The development bridge only forwards to the local Gateway.");
   const origins = new Set(hosts.flatMap(host => previewPorts.map(port => `http://${host}:${port}`)));
@@ -45,6 +48,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   server.on("error", error => { console.error(`LAN bridge: ${error.message}`); process.exitCode = 1; });
   server.listen(port, "0.0.0.0", () => {
     console.log(`Wolfari development Gateway → ${process.env.WOLFARI_GATEWAY_TARGET ?? "http://127.0.0.1:3000"}`);
+    console.log(`  Backend WEB_ORIGIN: ${process.env.WOLFARI_GATEWAY_WEB_ORIGIN ?? defaultWebOrigin}`);
     for (const host of ["127.0.0.1", ...lanAddresses()]) console.log(`  http://${host}:${port}/api/v1`);
     console.log("Keep this terminal open, then run npm run start:go and scan the Expo Go QR code on the same Wi-Fi.");
   });

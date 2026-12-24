@@ -1,16 +1,16 @@
 import * as Clipboard from "expo-clipboard";
 import { router, useLocalSearchParams } from "expo-router";
-import { CircleAlert, CircleCheck, ClipboardPaste, Hash, Info, Mail, MailOpen } from "lucide-react-native";
+import { ClipboardPaste, Hash } from "lucide-react-native";
 import { useRef, useState } from "react";
 import { Linking, View } from "react-native";
 
+import { CircleAlert, CircleCheck, Info, Mail } from "@/shared/ui/brand-lucide";
 import { pendingInvitation } from "@/features/trips/pending-invitation";
 import { ApiError } from "@/shared/api/api-client";
 import { apiClient } from "@/shared/api/client";
 import { useApi } from "@/shared/api/use-api";
 import { getMailpitUrl } from "@/shared/config/mailpit-url";
-import { useTheme } from "@/shared/theme/theme-provider";
-import { Button, Callout, Display, Hand, LinkText, Mark, Screen, Text, TextField, Wolfi } from "@/shared/ui";
+import { Button, Callout, Display, EmptyScene, Hand, LinkText, Mark, Screen, Text, TextField } from "@/shared/ui";
 import { accountToken, isEmailCode } from "../account-validation";
 import { createAccountApi } from "../api/account.api";
 import { authErrorMessage } from "../auth-errors";
@@ -25,18 +25,11 @@ import { validateLogin } from "../validation";
 const publicApi = createAccountApi(apiClient);
 const CODE_REJECTED = "Mã chưa đúng hoặc đã hết hạn. Kiểm tra email mới nhất; sai 5 lần thì cần gửi lại mã.";
 
-/** Envelope card leaning behind Wolfi. */
+/** The letter on its way, then a flag on the hill once the email is verified. */
 function MailArt({ done }: { done: boolean }) {
-  const { colors } = useTheme();
   return (
-    <View className="h-[170px] items-center">
-      <View
-        style={{ transform: [{ rotate: "-5deg" }], top: 30 }}
-        className="absolute h-[116px] w-[170px] items-center justify-center rounded-[18px] border border-border bg-surface"
-      >
-        {done ? <MailOpen size={54} color={colors.primary} strokeWidth={1.6} /> : <Mail size={54} color={colors.accentSoftForeground} strokeWidth={1.6} />}
-      </View>
-      <Wolfi pose="happy" size={104} style={{ position: "absolute", right: 36, bottom: -6 }} />
+    <View className="h-[170px] items-center justify-center">
+      <EmptyScene name={done ? "done" : "mail"} size={184} on="background" />
       {done && (
         <Hand size={22} rotate={-6} style={{ position: "absolute", left: 24, bottom: 6 }}>
           xong rồi!

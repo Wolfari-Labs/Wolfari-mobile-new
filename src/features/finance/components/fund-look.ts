@@ -1,5 +1,6 @@
-import { BedDouble, CarFront, Ticket, Utensils, Wallet, type LucideIcon } from "lucide-react-native";
+import { type LucideIcon } from "lucide-react-native";
 
+import { BedDouble, CarFront, Ticket, Utensils, Wallet } from "@/shared/ui/brand-lucide";
 import type { Tone } from "@/shared/ui/badge";
 import { expenseBadge } from "../expense-categories";
 import { statusLabels } from "../model";

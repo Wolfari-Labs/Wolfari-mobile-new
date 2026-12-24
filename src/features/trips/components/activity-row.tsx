@@ -1,7 +1,8 @@
-import { Check, CircleAlert, Ellipsis } from "lucide-react-native";
+import { Check, Ellipsis } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
+import { CircleAlert } from "@/shared/ui/brand-lucide";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { cn } from "@/shared/ui/cn";
 import type { Activity } from "../types";

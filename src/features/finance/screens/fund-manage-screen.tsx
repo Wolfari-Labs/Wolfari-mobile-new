@@ -1,8 +1,9 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { Archive, ArrowLeftRight, CircleAlert, Landmark, Plus, Undo2, UserRoundCog, Wallet } from "lucide-react-native";
+import { Archive, ArrowLeftRight, Landmark, Plus, Undo2, UserRoundCog } from "lucide-react-native";
 import { useCallback } from "react";
 import { Text, View } from "react-native";
 
+import { CircleAlert } from "@/shared/ui/brand-lucide";
 import { paymentSandboxEnabled } from "@/features/payments/sandbox-config";
 import { collectPages } from "@/features/trips/api/pagination";
 import { useTrip } from "@/features/trips/hooks/use-trip";
@@ -57,7 +58,7 @@ export function FundManageScreen() {
         <ResourceState loading={resource.loading} error={resource.error} hasData={!!trip} onRetry={() => void resource.reload()} />
         {trip && <OperationBanner operation={ws.operation} onFinish={ws.finish} finishLabel="Tải lại quỹ" />}
         {trip && <ResourceState loading={ws.fundResource.loading} error={ws.fundResource.error} hasData={ws.fundResource.data !== undefined} onRetry={() => void ws.fundResource.reload()} />}
-        {trip && ws.fundResource.data === null && <EmptyState icon={Wallet} title="Chuyến đi chưa có quỹ" body="Mở quỹ ở mục Quỹ của chuyến đi trước." />}
+        {trip && ws.fundResource.data === null && <EmptyState scene="fund" title="Chuyến đi chưa có quỹ" body="Mở quỹ ở mục Quỹ của chuyến đi trước." />}
         {trip && fund && ws.actor && (
           section ? (
             <Panel section={section} ws={ws} trip={trip} fund={fund} actor={ws.actor} onTarget={(target) => openTarget(trip.id, target, go)} />
