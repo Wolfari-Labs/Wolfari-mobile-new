@@ -1,0 +1,35 @@
+diff --git a/node_modules/react-native-css-interop/dist/runtime/native/render-component.js b/node_modules/react-native-css-interop/dist/runtime/native/render-component.js
+index 88d2ec1..9f2778b 100644
+--- a/node_modules/react-native-css-interop/dist/runtime/native/render-component.js
++++ b/node_modules/react-native-css-interop/dist/runtime/native/render-component.js
+@@ -130,10 +130,28 @@ function stringify(object) {
+         if (seen.has(value)) {
+             return "[Circular]";
+         }
++        // React elements reach the whole fiber tree through `_owner`, and some context defaults
++        // (e.g. LinkingContext) throw from getters: never walk into them.
++        if (value.$$typeof !== undefined) {
++            return `[${typeof value.type === "string" ? value.type : value.type?.displayName || value.type?.name || "React element"}]`;
++        }
+         seen.add(value);
+         const newValue = Array.isArray(value) ? [] : {};
+-        for (const entry of Object.entries(value)) {
+-            newValue[entry[0]] = replace(entry[0], entry[1]);
++        let entries;
++        try {
++            entries = Object.entries(value);
++        }
++        catch {
++            seen.delete(value);
++            return "[Unreadable]";
++        }
++        for (const entry of entries) {
++            try {
++                newValue[entry[0]] = replace(entry[0], entry[1]);
++            }
++            catch {
++                newValue[entry[0]] = "[Unreadable]";
++            }
+         }
+         seen.delete(value);
+         return newValue;
