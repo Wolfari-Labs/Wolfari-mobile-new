@@ -1,7 +1,8 @@
-import { Camera, CircleAlert, ImageUp, QrCode, type LucideIcon } from "lucide-react-native";
+import { type LucideIcon } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard, Pressable, Text, View } from "react-native";
 
+import { Camera, CircleAlert, ImageUp, QrCode } from "@/shared/ui/brand-lucide";
 import { PaymentQrCamera } from "@/features/payments/components/payment-qr-camera";
 import { parsePaymentQr, type PaymentQr } from "@/features/payments/model/payment-qr";
 import { readQrFromImage } from "@/features/payments/model/qr-image";

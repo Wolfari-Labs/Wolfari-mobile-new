@@ -1,9 +1,10 @@
 import * as Clipboard from "expo-clipboard";
 import { openURL } from "expo-linking";
-import { CircleAlert, Copy, Landmark, QrCode } from "lucide-react-native";
+import { Copy, Landmark } from "lucide-react-native";
 import { useCallback, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 
+import { CircleAlert, QrCode } from "@/shared/ui/brand-lucide";
 import { bankReturnUrl } from "@/features/payments/model/bank-return";
 import { useApi } from "@/shared/api/use-api";
 import { useResource } from "@/shared/hooks/use-resource";

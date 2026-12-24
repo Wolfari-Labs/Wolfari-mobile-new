@@ -1,8 +1,9 @@
-import { Camera, Check, Plus, type LucideIcon } from "lucide-react-native";
+import { Check, Plus, type LucideIcon } from "lucide-react-native";
 import { useEffect, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 
+import { Camera } from "@/shared/ui/brand-lucide";
 import { useAccessibilityPreferences } from "@/shared/hooks/use-accessibility-preferences";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { TONES, type Tone } from "@/shared/ui/badge";

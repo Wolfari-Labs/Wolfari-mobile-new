@@ -1,8 +1,9 @@
 import { useFocusEffect } from "expo-router";
-import { CircleAlert, CircleCheck, CircleX, Hourglass } from "lucide-react-native";
+import { Hourglass } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppState, Text, View } from "react-native";
 
+import { CircleAlert, CircleCheck, CircleX } from "@/shared/ui/brand-lucide";
 import { openPaymentApp } from "@/features/payments/open-payment-app";
 import { paymentSandboxEnabled } from "@/features/payments/sandbox-config";
 import { useApi } from "@/shared/api/use-api";

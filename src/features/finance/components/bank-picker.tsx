@@ -1,8 +1,9 @@
 import { Image } from "expo-image";
-import { Check, Search } from "lucide-react-native";
+import { Check } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
+import { Search } from "@/shared/ui/brand-lucide";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { TextField } from "@/shared/ui/field";
 import { cn } from "@/shared/ui/cn";
