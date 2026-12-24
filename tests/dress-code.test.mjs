@@ -7,19 +7,35 @@ import { dressRegion, dressSuggestionText, dressSuggestions, dressWeather } from
 const days = ['2026-11-12', '2026-11-13'];
 const activities = [{ id: 'a1', title: 'Chùa Linh Ứng' }, { id: 'a2', title: 'Ăn tối' }];
 const context = { planVersion: 7, days, activities };
-const form = (extra = {}) => ({ label: ' Trắng bên biển ', scope: 'TRIP', date: days[0], activity: 'a1', description: '  ', ...extra });
+const form = (extra = {}) => ({ garment: 'Áo sơ mi', mode: 'RECOMMENDED', label: ' Trắng bên biển ', scope: 'TRIP', date: days[0], activity: 'a1', description: '  ', ...extra });
 
 test('a new form starts on the whole trip with valid choices for the other scopes', () => {
-  assert.deepEqual(dressCodeForm(undefined, days, activities), { id: undefined, label: '', scope: 'TRIP', date: days[0], activity: 'a1', description: '' });
-  const saved = { id: 'd1', scope_type: 'ACTIVITY', plan_date: null, activity_id: 'a2', label: 'Lịch sự', description: 'Áo có tay' };
-  assert.deepEqual(dressCodeForm(saved, days, activities), { id: 'd1', label: 'Lịch sự', scope: 'ACTIVITY', date: days[0], activity: 'a2', description: 'Áo có tay' });
+  assert.deepEqual(dressCodeForm(undefined, days, activities), form({ label: '', description: '', garment: '' }));
+  const saved = { id: 'd1', scope_type: 'ACTIVITY', target_id: 'a2', title: 'Lịch sự', instruction: 'Áo có tay',
+    selection_mode: 'ALL', status: 'DRAFT', version: 3, content_locked: false,
+    questions: [{ attribute: 'GARMENT', options: [{ id: 'opt', label: 'Áo', value: { mode: 'REQUIRED', name: 'Áo' } }] }] };
+  const draft = dressCodeForm(saved, days, activities);
+  assert.equal(draft.activity, 'a2');
+  const edited = dressCodeInput(draft, context).input;
+  assert.equal(edited.expected_version, 3);
+  assert.equal(edited.questions[0].options[0].id, 'opt');
+  assert.equal(edited.questions[0].options[0].value.mode, 'REQUIRED');
+  for (const change of [{ content_locked: true }, { status: 'CONFIRMED' }, { selection_mode: 'SELECTED' }, { questions: [] }])
+    assert.throws(() => dressCodeForm({ ...saved, ...change }, days, activities));
 });
 
-test('each scope sends only its own reference and clears the others', () => {
-  assert.deepEqual(dressCodeInput(form(), context), { input: { scope_type: 'TRIP', plan_date: null, activity_id: null, label: 'Trắng bên biển', description: null, expected_plan_version: 7 } });
-  assert.deepEqual(dressCodeInput(form({ scope: 'DAY', date: days[1], description: ' Áo trắng ' }), context).input, { scope_type: 'DAY', plan_date: days[1], activity_id: null, label: 'Trắng bên biển', description: 'Áo trắng', expected_plan_version: 7 });
-  assert.deepEqual(dressCodeInput(form({ scope: 'ACTIVITY', activity: 'a2' }), context).input, { scope_type: 'ACTIVITY', plan_date: null, activity_id: 'a2', label: 'Trắng bên biển', description: null, expected_plan_version: 7 });
-  assert.ok(!('public_description' in dressCodeInput(form(), context).input));
+test('typed proposals preserve the local date or activity and keep instructions separate', () => {
+  const draft = dressCodeInput(form(), context).input;
+  assert.deepEqual(draft, {
+    schema_version: 2, scope_type: 'TRIP', selection_mode: 'ALL', activity_ids: [], title: 'Trắng bên biển',
+    instruction: null, expected_plan_version: 7, required_attributes: ['GARMENT'],
+    questions: [{ attribute: 'GARMENT', options: [{ label: 'Áo sơ mi', value: { name: 'Áo sơ mi', mode: 'RECOMMENDED', accepted_variants: [] } }] }],
+  });
+  assert.deepEqual(dressCodeInput(form({ scope: 'DAY', date: days[1], description: ' Áo trắng ' }), context).input,
+    { ...draft, scope_type: 'DAY', plan_date: days[1], instruction: 'Áo trắng' });
+  assert.deepEqual(dressCodeInput(form({ scope: 'ACTIVITY', activity: 'a2' }), context).input,
+    { ...draft, scope_type: 'ACTIVITY', target_id: 'a2' });
+  assert.match(dressCodeInput(form({ garment: ' ' }), context).error, /trang phục/);
 });
 
 test('validation names the field before anything is sent', () => {
@@ -38,20 +54,28 @@ test('scope labels read as trip, day or activity title', () => {
   assert.equal(dressScopeLabel({ scope_type: 'ACTIVITY', plan_date: null, activity_id: 'gone' }, activities), 'Hoạt động không còn trong kế hoạch');
 });
 
-test('API051-053 requests carry the idempotency key and plan version', async () => {
+test('v2 dress reads and writes use the proposal routes, command keys and plan revisions', async () => {
   const calls = [];
   const api = createTripsApi({ request: async (path, options) => { calls.push({ path, ...options }); return {}; } });
   const input = dressCodeInput(form(), context).input;
+  await api.dressWorkspace('trip 1');
+  assert.equal(calls.shift().path, '/trips/trip%201/dresscode?schema_version=2');
   await api.saveDressCode('trip 1', undefined, input, 'k1');
   await api.saveDressCode('trip 1', 'd/1', input, 'k2');
-  await api.removeDressCode('trip 1', 'd/1', 7, 'k3');
+  await api.cancelDressCode('trip 1', 'd/1', 7, 'k3');
+  await api.removeDressCode('trip 1', 'd/1', 8, 'k4');
+  await api.confirmDressCode('trip 1', 'draft', 'option', 2, 9, 'k5');
   assert.deepEqual(calls.map(call => [call.method, call.path, call.headers['Idempotency-Key']]), [
-    ['POST', '/trips/trip%201/dress-codes', 'k1'],
-    ['PATCH', '/trips/trip%201/dress-codes/d%2F1', 'k2'],
-    ['DELETE', '/trips/trip%201/dress-codes/d%2F1', 'k3'],
+    ['POST', '/trips/trip%201/dresscode/proposals', 'k1'],
+    ['PATCH', '/trips/trip%201/dresscode/proposals/d%2F1', 'k2'],
+    ['POST', '/trips/trip%201/dresscode/proposals/d%2F1/cancel', 'k3'],
+    ['DELETE', '/trips/trip%201/dresscode/proposals/d%2F1', 'k4'],
+    ['POST', '/trips/trip%201/dresscode/decisions', 'k5'],
   ]);
   assert.deepEqual(calls[0].body, input);
-  assert.deepEqual(calls[2].body, { expected_plan_version: 7 });
+  assert.deepEqual(calls[2].body, { schema_version: 2, expected_plan_version: 7 });
+  assert.deepEqual(calls[3].body, { schema_version: 2, expected_plan_version: 8 });
+  assert.deepEqual(calls[4].body, { schema_version: 2, expected_plan_version: 9, expected_scope_version: 2, proposal_id: 'draft', selections: { GARMENT: 'option' }, direct: true });
 });
 
 test('suggestions follow the usual weather of the place and month, then matching places', () => {

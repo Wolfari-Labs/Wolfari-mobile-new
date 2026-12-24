@@ -3,7 +3,7 @@ import type {
   Activity,
   ActivityInput,
   CreateTrip,
-  DressCode,
+  DressWorkspace,
   DressCodeInput,
   Invitation,
   InvitationPreview,
@@ -155,14 +155,16 @@ export function createTripsApi(client: ApiClient) {
           key,
         ),
       ),
+    dressWorkspace: (tripId: string, signal?: AbortSignal) =>
+      client.request<DressWorkspace>(`/trips/${id(tripId)}/dresscode?schema_version=2`, { signal }),
     saveDressCode: (
       tripId: string,
       dressCodeId: string | undefined,
       input: DressCodeInput,
       key: string,
     ) =>
-      client.request<DressCode>(
-        `/trips/${id(tripId)}/dress-codes${dressCodeId ? `/${id(dressCodeId)}` : ""}`,
+      client.request<{ proposal_id: string; plan_version: number; version: number }>(
+        `/trips/${id(tripId)}/dresscode/proposals${dressCodeId ? `/${id(dressCodeId)}` : ""}`,
         write(dressCodeId ? "PATCH" : "POST", input, key),
       ),
     uploadDressCodeImage: async (tripId: string, body: FormData) => {
@@ -171,16 +173,21 @@ export function createTripsApi(client: ApiClient) {
       return row;
     },
     dressCodeImage: (tripId: string, dressCodeId: string, signal?: AbortSignal) => client.request<Blob>(`/trips/${id(tripId)}/dress-codes/${id(dressCodeId)}/reference-image`, { responseType: 'blob', signal }),
-    removeDressCode: (
-      tripId: string,
-      dressCodeId: string,
-      version: number,
-      key: string,
-    ) =>
+    cancelDressCode: (tripId: string, proposalId: string, version: number, key: string) =>
       client.request<{ plan_version: number }>(
-        `/trips/${id(tripId)}/dress-codes/${id(dressCodeId)}`,
-        write("DELETE", { expected_plan_version: version }, key),
+        `/trips/${id(tripId)}/dresscode/proposals/${id(proposalId)}/cancel`,
+        write("POST", { schema_version: 2, expected_plan_version: version }, key),
       ),
+    removeDressCode: (tripId: string, proposalId: string, version: number, key: string) =>
+      client.request<{ plan_version: number; deleted: boolean }>(
+        `/trips/${id(tripId)}/dresscode/proposals/${id(proposalId)}`,
+        write("DELETE", { schema_version: 2, expected_plan_version: version }, key),
+      ),
+    confirmDressCode: (tripId: string, proposalId: string, optionId: string, scopeVersion: number, version: number, key: string) =>
+      client.request<{ plan_version: number }>(`/trips/${id(tripId)}/dresscode/decisions`, write("POST", {
+        schema_version: 2, proposal_id: proposalId, direct: true, selections: { GARMENT: optionId },
+        expected_plan_version: version, expected_scope_version: scopeVersion,
+      }, key)),
     members: (tripId: string, cursor?: string, signal?: AbortSignal, includeLeft = false) =>
       client.request<Page<Membership>>(
         `/trips/${id(tripId)}/members?limit=100${cursor ? `&cursor=${id(cursor)}` : ""}${includeLeft ? "&include_left=true" : ""}`,

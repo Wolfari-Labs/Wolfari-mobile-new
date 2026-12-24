@@ -125,8 +125,14 @@ export default function VerifyEmailScreen() {
   }
 
   function resend() {
+    if (cooldown.left || status === "loading") return;
+    if (status !== "authenticated" && validateLogin(knownEmail, "unused").email) {
+      setError("Nhập email đã đăng ký.");
+      return;
+    }
     void after(async () => {
-      await api.account.resendVerification();
+      if (status === "authenticated") await api.account.resendVerification();
+      else await publicApi.resendVerification(knownEmail);
       setSent(true);
       setCode("");
       cooldown.start();
@@ -193,7 +199,7 @@ export default function VerifyEmailScreen() {
       )}
       {sent && (
         <Callout icon={CircleCheck} tone="success" live>
-          Đã gửi lại mã. Mã cũ không còn dùng được; kiểm tra cả thư mục thư rác.
+          Nếu tài khoản đang chờ xác minh, bạn sẽ nhận được mã mới. Hãy kiểm tra cả thư mục thư rác.
         </Callout>
       )}
       {!profile?.email && !params.email && (
@@ -203,6 +209,7 @@ export default function VerifyEmailScreen() {
           value={email}
           onChangeText={(value) => {
             setEmail(value);
+            setSent(false);
             setError(undefined);
           }}
           autoCapitalize="none"
@@ -257,15 +264,11 @@ export default function VerifyEmailScreen() {
             editable={!busy}
             invalid={!!error}
           />
-          {status === "authenticated" ? (
-            <LinkText
-              label={cooldown.left ? `Gửi lại mã sau ${cooldown.left} giây` : "Gửi lại mã"}
-              disabled={busy || cooldown.left > 0}
-              onPress={resend}
-            />
-          ) : (
-            <LinkText label="Đăng nhập để gửi lại mã" disabled={busy} onPress={() => router.push("/sign-in")} />
-          )}
+          <LinkText
+            label={cooldown.left ? `Gửi lại mã sau ${cooldown.left} giây` : "Gửi lại mã"}
+            disabled={busy || status === "loading" || cooldown.left > 0}
+            onPress={resend}
+          />
           <Button label="Xác minh" loading={busy} disabled={!isEmailCode(code)} onPress={() => confirmCode()} />
           <Button
             label="Dùng liên kết trong email"

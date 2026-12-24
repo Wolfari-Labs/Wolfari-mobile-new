@@ -11,6 +11,8 @@ export type TripMapProps = {
   mapType?: "standard" | "satellite" | "paper";
   /** Called after the user pans or zooms (not after the map fits itself). */
   onUserMove?: (region: MapRegion) => void;
+  /** Leaflet could not load any of the visible map tiles. */
+  onTilesUnavailable?: () => void;
   /** Change it to make the map frame the current points again. */
   fitKey?: string;
   height?: number;

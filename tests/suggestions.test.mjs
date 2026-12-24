@@ -32,11 +32,11 @@ test('the source line names Open-Meteo, flags old and sample data', () => {
   assert.equal(sourceLine({ provider: 'MOCK', fetched_at: null, stale: false, is_mock: true }, tz), 'Dữ liệu mẫu');
 });
 
-test('suggestions already in the plan start unticked and rows read naturally', () => {
+test('only new packing suggestions can be applied directly, dress codes require proposals', () => {
   const umbrella = { id: 'a'.repeat(24), kind: 'PACKING', reasons: ['Mưa 70%'], rule_ids: ['PK-RAIN'], warnings: [], packing_item: { name: 'Ô', quantity: '1' } };
   const shoes = { id: 'b'.repeat(24), kind: 'PACKING', reasons: [], rule_ids: [], warnings: ['ALREADY_IN_PLAN'], packing_item: { name: 'Áo mưa', quantity: '2', unit: 'cái', category: 'Thời tiết' } };
   const modest = { id: 'c'.repeat(24), kind: 'DRESS_CODE', reasons: [], rule_ids: [], warnings: [], date: '2026-12-02', dress_code: { label: 'Kín đáo', activity_id: 't1' } };
-  assert.deepEqual([...initialSelection({ items: [umbrella, shoes, modest] })], [umbrella.id, modest.id]);
+  assert.deepEqual([...initialSelection({ items: [umbrella, shoes, modest] })], [umbrella.id]);
   assert.equal(itemTitle(umbrella), 'Ô');
   assert.equal(itemTitle(shoes), 'Áo mưa · 2 cái');
   assert.equal(itemContext(modest, [{ id: 't1', title: 'Chùa Linh Ứng' }]), 'Chùa Linh Ứng · 02/12');

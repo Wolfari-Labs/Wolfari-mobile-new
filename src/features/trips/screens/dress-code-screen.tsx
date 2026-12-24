@@ -1,28 +1,55 @@
 import { Plus, Sparkles } from "lucide-react-native";
-import { useMemo, useState, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { View } from "react-native";
 
-import { CircleAlert, Trash2 } from "@/shared/ui/brand-lucide";
+import { useResource } from "@/shared/hooks/use-resource";
+import { CircleAlert } from "@/shared/ui/brand-lucide";
 import { useCommand } from "@/shared/hooks/use-command";
 import { Badge, Button, Callout, Card, Chip, EmptyState, Icon, IconButton, ResourceState, Screen, Segmented, Sheet, Text, TextField, TopBar, toast } from "@/shared/ui";
 import { DressReferenceImage } from "../components/dress-reference-image";
 import { useTrip } from "../hooks/use-trip";
-import { dressCodeForm, dressCodeInput, dressDayLabel, dressScopeLabel, dressScopes, DRESS_LABEL_MAX, type DressCodeForm } from "../model/dress-code";
+import { dressCodeForm, dressCodeInput, dressDayLabel, dressScopeLabel, dressScopes, simpleGarment, DRESS_LABEL_MAX, type DressCodeForm } from "../model/dress-code";
 import { dressPalette, dressRegion, dressSuggestions, dressSuggestionText, dressWeather, dressWeatherOptions } from "../model/dress-suggestions";
 import { destinationOf } from "../model/trip-display";
-import type { DressCode } from "../types";
+import type { DressCode, DressProposal } from "../types";
 import { sortedActivities, tripDays } from "../utils";
 
 const SCOPE_ORDER = { TRIP: 0, DAY: 1, ACTIVITY: 2 } as const;
 
 /** Dress codes for the trip, a day or one activity, with colour palettes and climate suggestions. */
 export default function DressCodeScreen() {
-  const resource = useTrip();
-  const { data, api, id } = resource;
   const [editing, setEditing] = useState<DressCodeForm>();
+  const [action, setAction] = useState<{ proposal: DressProposal; kind: "confirm" | "cancel" | "delete" }>();
+  const resource = useTrip(!!editing || !!action);
+  const { data, api, id } = resource;
   const trip = data?.trip;
   const plan = data?.plan;
-  const canEdit = !!plan?.permissions.can_edit && !resource.loading && !resource.error;
+  const version = plan?.plan_version;
+  const workflow = useResource(useCallback((signal: AbortSignal) => {
+    void version;
+    return api.trips.dressWorkspace(id, signal);
+  }, [api, id, version]), !!plan);
+  const state = workflow.data;
+  const command = useCommand();
+  const canEdit = !!state?.permissions.can_edit && !resource.loading && !resource.error && !workflow.error && !workflow.loading;
+  const reload = async () => { await Promise.all([resource.reload(), workflow.reload()]); };
+  async function execute() {
+    if (!state || !action || !canEdit) return;
+    const { proposal, kind } = action;
+    const option = simpleGarment(proposal);
+    const current = state.decisions.filter(d => d.scope_key === proposal.scope_key).at(-1);
+    const result = await command.run({ kind, id: proposal.id, version: state.plan_version }, key => {
+      if (kind === "confirm" && option && proposal.can_confirm && state.permissions.can_confirm)
+        return api.trips.confirmDressCode(id, proposal.id, option.id, current?.scope_version ?? 0, state.plan_version, key);
+      if (kind === "cancel") return api.trips.cancelDressCode(id, proposal.id, state.plan_version, key);
+      if (kind === "delete") return api.trips.removeDressCode(id, proposal.id, state.plan_version, key);
+      throw Error("Tải lại đề xuất để kiểm tra quyền chốt.");
+    });
+    if (result) {
+      setAction(undefined);
+      await reload();
+    }
+  }
   const days = useMemo(() => (trip ? tripDays(trip) : []), [trip]);
   const activities = useMemo(() => sortedActivities(plan?.activities ?? []), [plan]);
 
@@ -48,23 +75,63 @@ export default function DressCodeScreen() {
   };
 
   return (
-    <Screen onRefresh={() => void resource.reload()} refreshing={resource.loading && !!data}>
+    <Screen onRefresh={() => void reload()} refreshing={(resource.loading || workflow.loading) && !!data}>
       <TopBar title="Dress code" subtitle={trip?.name} right={canEdit ? <IconButton icon={Plus} label="Thêm dress code" variant="primary" onPress={() => openNew()} /> : undefined} />
       <ResourceState loading={resource.loading} error={resource.error} hasData={!!data} onRetry={() => void resource.reload()} />
 
-      {data && !codes.length && (
+      {plan && <ResourceState loading={workflow.loading} error={workflow.error} hasData={!!state} onRetry={() => void workflow.reload()} />}
+      {state && !codes.length && !state.proposals.length && (
         <EmptyState scene="shirt" title="Cả nhóm mặc gì?" body="Thống nhất trang phục cho cả chuyến, từng ngày hay một hoạt động — để ảnh chụp chung thật đẹp.">
           {canEdit && <Button label="Thêm dress code" icon={Plus} onPress={() => openNew()} />}
         </EmptyState>
       )}
 
+      {state?.proposals.map(proposal => {
+        const option = simpleGarment(proposal);
+        const draft = canEdit && !!option && proposal.status === "DRAFT" && !proposal.content_locked;
+        const active = state.decisions.some(d => d.proposal_id === proposal.id && d.active);
+        const status = { DRAFT: "Bản nháp", VOTING: "Đang bình chọn", CLOSED: "Đã đóng bình chọn", CONFIRMED: active ? "Đã chốt" : "Đã thay thế", CANCELLED: "Đã hủy" }[proposal.status];
+        const scope = proposal.scope_type === "SESSION" ? "Theo buổi" : dressScopeLabel({
+          scope_type: proposal.scope_type, activity_id: proposal.target_id, plan_date: proposal.plan_date,
+        }, activities);
+        const ask = (kind: "confirm" | "cancel" | "delete") => { command.clearError(); setAction({ kind, proposal }); };
+        return (
+          <Card key={proposal.id} className="gap-3 p-4">
+            <View className="flex-row items-center justify-between gap-2">
+              <Text weight="extrabold" size="lg" className="flex-1">{proposal.title}</Text>
+              <Badge label={status} tone={active ? "primary" : "sun"} />
+            </View>
+            <Text size="sm" tone="muted">{scope}</Text>
+            {proposal.questions.map(question => (
+              <Text key={question.attribute} weight="semibold">
+                {question.attribute === "COLOR" ? "Màu" : "Trang phục"} · {question.options.map(item => item.label).join(" / ")}
+              </Text>
+            ))}
+            {option && <Text size="sm">{option.value.mode === "REQUIRED" ? "Bắt buộc" : "Khuyến khích"}</Text>}
+            {!!proposal.instruction && <Text size="sm" tone="muted">{proposal.instruction}</Text>}
+            {!option && <Text size="sm" tone="muted">Mở Wolfari trên web để xem đầy đủ và quản lý các lựa chọn này.</Text>}
+            {draft && <Button label="Sửa bản nháp" size="sm" variant="secondary" onPress={() => setEditing(dressCodeForm(proposal, days, activities))} />}
+            {draft && proposal.can_confirm && state.permissions.can_confirm && <Button label="Chốt trang phục" size="sm" onPress={() => ask("confirm")} />}
+            {draft && <Button label="Hủy bản nháp" size="sm" variant="dangerSoft" onPress={() => ask("cancel")} />}
+            {canEdit && option && proposal.status === "CANCELLED" && <Button label="Xóa đề xuất đã hủy" size="sm" variant="dangerSoft" onPress={() => ask("delete")} />}
+          </Card>
+        );
+      })}
+      {action && (
+        <Sheet open title={action.kind === "confirm" ? "Chốt trang phục cho nhóm?" : action.kind === "cancel" ? "Hủy bản nháp?" : "Xóa đề xuất đã hủy?"}
+          onClose={() => !command.busy && setAction(undefined)}
+          footer={<Button label="Xác nhận" variant={action.kind === "confirm" ? "primary" : "danger"} loading={command.busy} onPress={() => void execute()} />}>
+          <Text weight="bold">{action.proposal.title}</Text>
+          {action.kind === "confirm" && <Text>Chốt trực tiếp lựa chọn “{simpleGarment(action.proposal)?.label}” cho phạm vi này. Quy định trang phục trước đó trong cùng phạm vi có thể thay đổi.</Text>}
+          {command.error && <Callout tone="danger">{command.error}</Callout>}
+        </Sheet>
+      )}
+      {!!codes.length && <Text weight="bold">Trang phục từ kế hoạch cũ · Chỉ xem</Text>}
       {codes.map((code) => (
         <DressCard
           key={code.id}
           code={code}
           scope={dressScopeLabel(code, activities)}
-          canEdit={canEdit}
-          onEdit={() => setEditing(dressCodeForm(code, days, activities))}
           image={code.reference_image_available ? <DressReferenceImage api={api} tripId={id} dressCodeId={code.id} label={code.label} /> : undefined}
         />
       ))}
@@ -99,15 +166,14 @@ export default function DressCodeScreen() {
         </View>
       )}
 
-      {editing && data && <DressSheet key={editing.id ?? "new"} initial={editing} days={days} activities={activities} resource={resource} onClose={() => setEditing(undefined)} />}
+      {editing && data && state && <DressSheet planVersion={state.plan_version} onSaved={reload} key={editing.id ?? "new"} initial={editing} days={days} activities={activities} resource={resource} onClose={() => setEditing(undefined)} />}
     </Screen>
   );
 }
 
-function DressCard({ code, scope, canEdit, onEdit, image }: { code: DressCode; scope: string; canEdit: boolean; onEdit: () => void; image?: ReactNode }) {
+function DressCard({ code, scope, image }: { code: DressCode; scope: string; image?: ReactNode }) {
   const { colors, rest } = dressPalette(code.description);
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${code.label}, ${scope}`} disabled={!canEdit} onPress={onEdit} className="active:opacity-80">
       <Card className="gap-3 p-4">
         {image}
         <View className="flex-row items-start gap-3">
@@ -129,17 +195,20 @@ function DressCard({ code, scope, canEdit, onEdit, image }: { code: DressCode; s
           </Text>
         )}
       </Card>
-    </Pressable>
   );
 }
 
-function DressSheet({
+export function DressSheet({
+  planVersion,
+  onSaved,
   initial,
   days,
   activities,
   resource,
   onClose,
 }: {
+  planVersion: number;
+  onSaved: () => Promise<void>;
   initial: DressCodeForm;
   days: string[];
   activities: ReturnType<typeof sortedActivities>;
@@ -150,7 +219,6 @@ function DressSheet({
   const command = useCommand();
   const [form, setForm] = useState(initial);
   const [error, setError] = useState<string>();
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const set = <K extends keyof DressCodeForm>(key: K, value: DressCodeForm[K]) => {
     setForm((old) => ({ ...old, [key]: value }));
     setError(undefined);
@@ -158,43 +226,21 @@ function DressSheet({
 
   async function save() {
     if (!data) return;
-    const built = dressCodeInput(form, { planVersion: data.plan.plan_version, days, activities });
+    const built = dressCodeInput(form, { planVersion, days, activities });
     if ("error" in built) return setError(built.error);
     const result = await command.run({ id: form.id, ...built.input }, (key) => api.trips.saveDressCode(id, form.id, built.input, key));
     if (!result) return;
-    await resource.reload();
-    toast.success(form.id ? "Đã lưu dress code." : "Đã thêm dress code.");
+    toast.success(form.id ? "Đã lưu bản nháp." : "Đã thêm đề xuất trang phục.");
     onClose();
-  }
-
-  async function remove() {
-    if (!data || !form.id) return;
-    const codeId = form.id;
-    const result = await command.run({ remove: codeId, version: data.plan.plan_version }, (key) => api.trips.removeDressCode(id, codeId, data.plan.plan_version, key));
-    if (!result) return;
-    await resource.reload();
-    toast.success("Đã xóa dress code.");
-    onClose();
+    await onSaved();
   }
 
   return (
     <Sheet
       open
       onClose={() => !command.busy && onClose()}
-      title={form.id ? "Sửa dress code" : "Thêm dress code"}
-      footer={
-        confirmDelete ? (
-          <>
-            <Button label="Xóa dress code này" variant="danger" loading={command.busy} onPress={() => void remove()} />
-            <Button label="Giữ lại" variant="outline" disabled={command.busy} onPress={() => setConfirmDelete(false)} />
-          </>
-        ) : (
-          <>
-            <Button label={form.id ? "Lưu thay đổi" : "Thêm dress code"} loading={command.busy} onPress={() => void save()} />
-            {form.id && <Button label="Xóa" icon={Trash2} variant="dangerSoft" disabled={command.busy} onPress={() => setConfirmDelete(true)} />}
-          </>
-        )
-      }
+      title={form.id ? "Sửa đề xuất trang phục" : "Đề xuất trang phục"}
+      footer={<Button label="Lưu bản nháp" loading={command.busy} onPress={() => void save()} />}
     >
       {(error || command.error) && (
         <Callout icon={CircleAlert} tone="danger" live>
@@ -202,6 +248,8 @@ function DressSheet({
         </Callout>
       )}
       <TextField label="Tên dress code" value={form.label} onChangeText={(value) => set("label", value)} maxLength={DRESS_LABEL_MAX} placeholder="Ví dụ: Trắng – be đi biển" />
+      <TextField label="Trang phục" value={form.garment} onChangeText={value => set("garment", value)} maxLength={100} placeholder="Ví dụ: Áo sơ mi trắng" />
+      <Segmented label="Mức áp dụng" options={[{ value: "RECOMMENDED", label: "Khuyến khích" }, { value: "REQUIRED", label: "Bắt buộc" }]} value={form.mode} onChange={value => set("mode", value)} />
       <Segmented label="Áp dụng cho" options={dressScopes} value={form.scope} onChange={(value) => set("scope", value)} />
       {form.scope === "DAY" && (
         <View className="flex-row flex-wrap gap-2">

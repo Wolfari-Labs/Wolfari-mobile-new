@@ -1,3 +1,4 @@
+import { decodeCapabilities } from './capabilities.ts';
 import { ApiError, type ApiClient } from '../../shared/api/api-client.ts';
 import { decodeRow, object, pageQuery, validateMoney } from '../finance/api.ts';
 import { money, type Page } from '../finance/extended-model.ts';
@@ -9,6 +10,7 @@ export type WatchInput = {
   destination: string;
   departure_date: string;
   departure_at: string;
+  departure_timezone?: string;
   return_date: string | null;
   journey_type: 'ONE_WAY' | 'ROUND_TRIP';
   passengers: { adults: number; children: number; infants: number };
@@ -49,11 +51,11 @@ type ObservationMeta = {
 };
 export type Observations = Page<Observation> & ObservationMeta;
 type Range = { min: number; max: number };
-/** What the server's configured price source can watch (GET /price-watches/capabilities). */
+/** What the server's configured price source can watch (GET /price-watch-capabilities). */
 export type PriceWatchCapabilities = {
   provider: string;
   available: boolean;
-  unavailable_reason: string | null;
+  airports?: { code: string; timezone: string }[];
   journey_types: ('ONE_WAY' | 'ROUND_TRIP')[];
   cabin_classes: string[];
   passengers: { adults: Range; children: Range; infants: Range; max_total: number };
@@ -67,7 +69,6 @@ export type PriceWatchCapabilities = {
 export const LIVE_SOURCE_CAPABILITIES: PriceWatchCapabilities = {
   provider: 'UNKNOWN',
   available: true,
-  unavailable_reason: null,
   journey_types: ['ONE_WAY'],
   cabin_classes: ['ECONOMY'],
   passengers: {
@@ -128,79 +129,44 @@ export function checkCapabilities(input: WatchInput, caps: PriceWatchCapabilitie
     );
   }
 }
-function decodeCapabilities(data: unknown): PriceWatchCapabilities {
-  const invalid = () => new ApiError('INVALID_RESPONSE', 'Thông tin nguồn giá không hợp lệ.');
-  const count = (value: unknown) => {
-    if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 9) throw invalid();
-    return value as number;
-  };
-  const range = (value: unknown): Range => {
-    const item = object(value);
-    const result = { min: count(item.min), max: count(item.max) };
-    if (result.min > result.max) throw invalid();
-    return result;
-  };
-  const strings = (value: unknown) => {
-    if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) throw invalid();
-    return value as string[];
-  };
-  const item = object(data);
-  const passengers = object(item.passengers);
-  const journeys = strings(item.journey_types);
-  if (
-    typeof item.provider !== 'string' ||
-    typeof item.available !== 'boolean' ||
-    (item.unavailable_reason !== null && typeof item.unavailable_reason !== 'string') ||
-    !journeys.length ||
-    !journeys.every((j) => j === 'ONE_WAY' || j === 'ROUND_TRIP')
-  )
-    throw invalid();
-  const result: PriceWatchCapabilities = {
-    provider: item.provider,
-    available: item.available,
-    unavailable_reason: item.unavailable_reason as string | null,
-    journey_types: journeys as PriceWatchCapabilities['journey_types'],
-    cabin_classes: strings(item.cabin_classes),
+function formLimits(data: unknown): PriceWatchCapabilities {
+  const { max_adults, max_children, max_infants, max_passengers, ...source } = decodeCapabilities(data);
+  return {
+    ...source,
     passengers: {
-      adults: range(passengers.adults),
-      children: range(passengers.children),
-      infants: range(passengers.infants),
-      max_total: count(passengers.max_total),
+      adults: { min: 1, max: max_adults },
+      children: { min: 0, max: max_children },
+      infants: { min: 0, max: max_infants },
+      max_total: max_passengers,
     },
-    currencies: strings(item.currencies),
   };
-  if (!result.cabin_classes.length || result.passengers.adults.min < 1 || result.passengers.max_total < 1)
-    throw invalid();
-  return result;
 }
+
 /** Airports offered as one-tap chips; any other 3-letter IATA code can still be typed. */
 export const QUICK_AIRPORTS = ['SGN', 'HAN', 'DAD', 'CXR', 'PQC', 'HPH'] as const;
 export const WATCH_TIMEZONE = 'Asia/Ho_Chi_Minh';
 
-/**
- * The form asks for the departure in Vietnam time (DD/MM/YYYY + HH:mm). The API stores a UTC
- * instant whose UTC calendar day must equal `departure_date`, so both are derived here.
- */
+/** Keep the origin's calendar date even when its UTC instant falls on another day. */
 export function localWatchValues(
   values: Record<string, string>,
   timezone = WATCH_TIMEZONE,
 ): Record<string, string> {
   const day = parseDate(values.departure_date ?? '');
   const at = day && localTimestamp(day, values.departure_time || '12:00', timezone);
-  if (!at) throw Error('Chọn ngày và giờ khởi hành hợp lệ (giờ Việt Nam).');
+  if (!day || !at) throw Error('Chọn ngày và giờ khởi hành hợp lệ tại sân bay đi.');
   const round = values.journey_type === 'ROUND_TRIP';
   const back = round ? parseDate(values.return_date ?? '') : '';
   if (round && !back) throw Error('Chọn ngày về hợp lệ cho chuyến khứ hồi.');
   return {
     ...values,
-    departure_date: at.slice(0, 10),
-    departure_time: at.slice(11, 16),
+    departure_date: day,
+    departure_timezone: timezone,
     return_date: back ?? '',
   };
 }
 
 /** Inverse of localWatchValues for the edit form. */
-export function watchFormDates(watch: Watch | undefined, timezone = WATCH_TIMEZONE) {
+export function watchFormDates(watch: Watch | undefined, timezone = watch?.normalized_query.departure_timezone ?? WATCH_TIMEZONE) {
   const q = watch?.normalized_query;
   if (!q) return { departure_date: '', departure_time: '12:00', return_date: '' };
   return {
@@ -212,16 +178,16 @@ export function watchFormDates(watch: Watch | undefined, timezone = WATCH_TIMEZO
 
 export function watchInput(values: Record<string, string>, now = Date.now()): WatchInput {
   const date = values.departure_date;
-  const at = `${date}T${values.departure_time || '12:00'}:00Z`;
+  const time = values.departure_time || '12:00';
+  const zone = values.departure_timezone;
+  const at = localTimestamp(date, time, zone || 'UTC')?.replace('.000Z', 'Z');
   const validDate = (v: string) =>
     /^\d{4}-\d{2}-\d{2}$/.test(v) &&
     Number.isFinite(Date.parse(v)) &&
     new Date(v).toISOString().slice(0, 10) === v;
   if (
     !validDate(date) ||
-    !/^\d{2}:\d{2}$/.test(values.departure_time || '12:00') ||
-    !Number.isFinite(Date.parse(at)) ||
-    new Date(at).toISOString().slice(0, 10) !== date ||
+    !at ||
     Date.parse(at) <= now
   )
     throw Error('Ngày/giờ khởi hành phải hợp lệ và ở tương lai.');
@@ -247,6 +213,7 @@ export function watchInput(values: Record<string, string>, now = Date.now()): Wa
     destination,
     departure_date: date,
     departure_at: at,
+    ...(zone ? { departure_timezone: zone } : {}),
     return_date: round ? values.return_date : null,
     journey_type: round ? 'ROUND_TRIP' : 'ONE_WAY',
     passengers: { adults, children, infants },
@@ -260,7 +227,7 @@ export function createPriceWatchApi(client: ApiClient) {
   return {
     /** Older servers answer 404; callers then keep LIVE_SOURCE_CAPABILITIES. */
     async capabilities(signal?: AbortSignal): Promise<PriceWatchCapabilities> {
-      return decodeCapabilities(await client.request<unknown>('/price-watches/capabilities', { signal }));
+      return formLimits(await client.request<unknown>('/price-watch-capabilities', { signal }));
     },
     async list(tripId: string, cursor?: string | null, signal?: AbortSignal): Promise<Page<Watch>> {
       const { data, meta } = await client.requestWithMeta<unknown, { next_cursor: string | null }>(

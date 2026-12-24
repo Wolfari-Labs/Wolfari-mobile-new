@@ -3,6 +3,7 @@ import { errorMessage } from "../../shared/api/errors.ts";
 
 export function authErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.code === "EMAIL_VERIFICATION_REQUIRED") return "Hãy xác minh email để hoàn tất đăng ký.";
     if (error.code === "UNAUTHENTICATED") return "Email hoặc mật khẩu chưa đúng. Vui lòng kiểm tra lại.";
     if (error.code === "RESOURCE_EXHAUSTED" || error.status === 429) return "Bạn đã thử quá nhiều lần. Vui lòng đợi một lúc rồi thử lại.";
     if (error.code === "VALIDATION_FAILED") return "Vui lòng kiểm tra thông tin bạn đã nhập.";

@@ -4,7 +4,7 @@ import { createApiClient, ApiError } from "../src/shared/api/api-client.ts";
 import { createFinanceApi, financeCommands as commands } from "../src/features/finance/api.ts";
 import { parseMoney, money, financeActor, contributionActions, expenseActions, refundActions, eligibleDestinations, requiredText } from "../src/features/finance/model.ts";
 import { createOperationController, operationCommitted, operationTerminal, operationMessage, receiptForStorage } from "../src/shared/operations/controller.ts";
-import { enableForm, contributionRequestForm, expenseActionForm, momoDestinationForm } from "../src/features/finance/forms.ts";
+import { enableForm, contributionForm, contributionRequestForm, expenseActionForm, momoDestinationForm } from "../src/features/finance/forms.ts";
 
 const tripId = "20000000-0000-4000-8000-000000000001";
 const fundId = "50000000-0000-4000-8000-000000000001";
@@ -18,6 +18,34 @@ const owner = financeActor(fund, "owner", true, false);
 const holder = financeActor(fund, "holder", false, false);
 const member = financeActor(fund, "member", false, false);
 const write = commands.budget(fund, "9007199254740993");
+
+test("viewer permissions override local role guesses and cannot reopen an archived fund", () => {
+  const c = { status: "PENDING", member_user_id: "owner", available_actions: [] };
+  assert.deepEqual(contributionActions(c, owner), []);
+  c.available_actions = ["UPDATE_AMOUNT", "CANCEL", "UNKNOWN"];
+  assert.deepEqual(contributionActions(c, owner), ["amount", "cancel"]);
+  assert.deepEqual(contributionActions(c, { ...owner, writable: false }), []);
+  assert.deepEqual(expenseActions({ status: "SUBMITTED", available_actions: ["REJECT"] }, holder), ["reject"]);
+  assert.deepEqual(expenseActions({ available_actions: ["UPDATE", "SUBMIT"] }, owner), ["edit", "submit"]);
+});
+
+test("only an explicit REISSUE action replaces a stale contribution with a reason and revisions", () => {
+  const c = { ...row, status: "PENDING", amount: "100000", member_user_id: "member", available_actions: ["REISSUE"] };
+  assert.deepEqual(contributionActions(c, owner), ["reissue"]);
+  const form = contributionForm(fund, c, "reissue");
+  assert.throws(() => form.build({}));
+  const command = form.build({ reason: "Đổi người giữ quỹ" });
+  assert.equal(command.path, "/contributions/row%2Fid/reissue");
+  assert.deepEqual(command.body, { reason: "Đổi người giữ quỹ", expected_version: 5, expected_finance_version: 17 });
+});
+
+test("a transfer to the previous holder needs explicit acknowledgement before confirmation", () => {
+  const c = { ...row, amount: "100000", member_user_id: "member" };
+  const form = contributionForm(fund, { ...c, previous_holder_confirmation_required: true }, "confirm-received");
+  assert.throws(() => form.build({}), /đối chiếu/);
+  assert.equal(form.build({ verified: "yes" }).body.previous_holder_transfer_confirmed, true);
+  assert.equal(contributionForm(fund, c, "confirm-received").build({ verified: "yes" }).body.previous_holder_transfer_confirmed, undefined);
+});
 
 test('MoMo contribution uses the confirmed destination and exact backend versions', () => {
   assert.throws(() => momoDestinationForm(fund).build({ phone: '123' }));

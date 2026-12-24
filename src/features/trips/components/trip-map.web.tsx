@@ -7,6 +7,7 @@ import { fitRegion, type MapRegion } from "../model/place";
 import { MAP_TONES, ROUTE_COLORS, type TripMapProps } from "./trip-map.types";
 
 export type { MapPoint, MapRoute } from "./trip-map.types";
+export const mapAvailable = true;
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
@@ -21,7 +22,7 @@ function pinHtml(label: string, fill: string, text: string, size: number, select
 }
 
 /** Browser map: Leaflet + OpenStreetMap tiles, with the same props as the native map. */
-export function TripMap({ points, selectedId, onSelect, route, mapType, onUserMove, fitKey, height = 300 }: TripMapProps) {
+export function TripMap({ points, selectedId, onSelect, route, mapType, onUserMove, onTilesUnavailable, fitKey, height = 300 }: TripMapProps) {
   const host = useRef<ViewInstance>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
@@ -32,10 +33,10 @@ export function TripMap({ points, selectedId, onSelect, route, mapType, onUserMo
   const framing = useRef(false);
   // Until the user pans, keep the frame on the points (also after late size changes).
   const userMoved = useRef(false);
-  const handlers = useRef({ onSelect, onUserMove });
+  const handlers = useRef({ onSelect, onUserMove, onTilesUnavailable });
   const latest = useRef({ points, route });
   useEffect(() => {
-    handlers.current = { onSelect, onUserMove };
+    handlers.current = { onSelect, onUserMove, onTilesUnavailable };
     latest.current = { points, route };
   });
 
@@ -72,10 +73,17 @@ export function TripMap({ points, selectedId, onSelect, route, mapType, onUserMo
     const instance = L.map(element, { zoomControl: false, attributionControl: true }).setView([start.latitude, start.longitude], 13);
     // Zoom sits bottom-right: the top edge belongs to the floating mode switch.
     L.control.zoom({ position: "bottomright" }).addTo(instance);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    }).addTo(instance);
+    });
+    // A failed tile alone is common on a slow connection. Wait for the whole grid.
+    tiles.on("load", () => {
+      const grid = tiles.getContainer();
+      if (grid?.querySelector(".leaflet-tile") && !grid.querySelector(".leaflet-tile-loaded"))
+        handlers.current.onTilesUnavailable?.();
+    });
+    tiles.addTo(instance);
     layer.current = L.layerGroup().addTo(instance);
     instance.on("moveend", () => {
       if (framing.current) return;
