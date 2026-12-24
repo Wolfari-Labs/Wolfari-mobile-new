@@ -1,5 +1,10 @@
-import { ComingSoon } from "@/features/shell/coming-soon";
+import { AuthGate } from "@/features/auth/session/auth-gate";
+import SessionsScreen from "@/features/auth/screens/sessions-screen";
 
 export default function SessionsRoute() {
-  return <ComingSoon title="Phiên đăng nhập" />;
+  return (
+    <AuthGate>
+      <SessionsScreen />
+    </AuthGate>
+  );
 }
