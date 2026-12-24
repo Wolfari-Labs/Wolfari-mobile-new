@@ -1,10 +1,11 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { File } from "expo-file-system";
-import { Camera, CircleAlert, Flashlight, ImageUp } from "lucide-react-native";
+import { Flashlight } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 
+import { Camera, CircleAlert, ImageUp } from "@/shared/ui/brand-lucide";
 import { useAccessibilityPreferences } from "@/shared/hooks/use-accessibility-preferences";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { Button } from "@/shared/ui/button";

@@ -1,9 +1,10 @@
 import { router } from "expo-router";
-import { Coffee, Mountain, Utensils, type LucideIcon } from "lucide-react-native";
+import { Mountain, type LucideIcon } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, Text as RNText, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
+import { Coffee, Utensils } from "@/shared/ui/brand-lucide";
 import { PromptLink } from "@/features/auth/components/auth-parts";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { Avatar, Badge, Button, Card, Display, Eyebrow, Hand, IconTile, Logo, Mark, Polaroid, Screen, StepDots, Tape, Text, photos, type Tone } from "@/shared/ui";
