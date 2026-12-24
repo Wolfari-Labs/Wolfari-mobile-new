@@ -1,16 +1,38 @@
 import { router } from "expo-router";
-import { ArrowRight, CalendarDays, ChevronRight, Clock, Users, Wallet } from "lucide-react-native";
+import { ArrowRight, ChevronRight } from "lucide-react-native";
+import { useRef, type ComponentRef } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import type { Box, Point } from "@/features/shell/model/page-flight";
+import { usePageOpener } from "@/features/shell/page-opener";
+import { useApi } from "@/shared/api/use-api";
+import { CalendarDays, Clock, Users, Wallet } from "@/shared/ui/brand-lucide";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { shadowCard } from "@/shared/theme/tokens";
 import { Badge } from "@/shared/ui";
 import { countdown, countdownLabel, moneyShort, shortRange, statusLook, tripSpan } from "../model/trip-display";
 import type { Trip } from "../types";
-import { TripCover } from "./trip-cover";
+import { primeTrip } from "../hooks/use-trip";
+import { TripCoverImage, useTripCover } from "./trip-cover";
 
 export function openTrip(id: string) {
   router.push({ pathname: "/trip/[id]", params: { id } });
+}
+
+/** Opens the trip from its card: the photo grows and the plane flies through clouds to the trip. */
+function useCardFlight(trip: Trip, { radius, plane }: { radius: number; plane: (photo: Box) => Point }) {
+  const api = useApi();
+  const cover = useTripCover(trip);
+  const photo = useRef<ComponentRef<typeof View>>(null);
+  const { openFromCard } = usePageOpener();
+  const open = () =>
+    photo.current?.measureInWindow((x, y, width, height) => {
+      const box = { x, y, width, height };
+      // The clouds hide part of the wait, so start reading now.
+      primeTrip(api, trip.id);
+      openFromCard({ photo: cover.source, box, radius, plane: plane(box) }, () => openTrip(trip.id));
+    });
+  return { cover, photo, open };
 }
 
 function Pill({ label, icon = false }: { label: string; icon?: boolean }) {
@@ -28,9 +50,14 @@ function spoken(trip: Trip) {
   return [trip.name, status, left, shortRange(trip)].filter(Boolean).join(", ");
 }
 
+/** The plane leaves from the arrow of the card, below the photo on the right. */
+const CARD_FLIGHT = { radius: 20, plane: (photo: Box) => ({ x: photo.x + photo.width - 31, y: photo.y + photo.height + 29 }) };
+const ROW_FLIGHT = { radius: 12, plane: (photo: Box) => ({ x: photo.x + photo.width / 2, y: photo.y + photo.height / 2 }) };
+
 /** Web-new TripCard: cover with status pills and the name, then three facts and an arrow. */
 export function TripCard({ trip }: { trip: Trip }) {
   const { colors } = useTheme();
+  const { cover, photo, open } = useCardFlight(trip, CARD_FLIGHT);
   const left = countdownLabel(countdown(trip));
   const { first, days } = tripSpan(trip);
   const [, month, day] = first.split("-").map(Number);
@@ -43,12 +70,12 @@ export function TripCard({ trip }: { trip: Trip }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={spoken(trip)}
-      onPress={() => openTrip(trip.id)}
+      onPress={open}
       style={shadowCard}
       className="overflow-hidden rounded-xl border border-border bg-surface active:opacity-90"
     >
-      <View className="h-[150px]">
-        <TripCover trip={trip} style={StyleSheet.absoluteFill} />
+      <View ref={photo} collapsable={false} className="h-[150px]">
+        <TripCoverImage trip={trip} cover={cover} style={StyleSheet.absoluteFill} />
         <View className="absolute inset-0 bg-black/20" />
         <View className="absolute bottom-0 left-0 right-0 h-20 bg-black/35" />
         <View className="absolute left-3 top-3 flex-row gap-1.5">
@@ -79,6 +106,7 @@ export function TripCard({ trip }: { trip: Trip }) {
 /** Web-new TripRow: thumbnail, name with status badge, two small facts, chevron. */
 export function TripRow({ trip }: { trip: Trip }) {
   const { colors } = useTheme();
+  const { cover, photo, open } = useCardFlight(trip, ROW_FLIGHT);
   const look = statusLook[trip.lifecycle];
   const now = countdown(trip);
   const meta: [typeof Clock, string][] = [
@@ -89,10 +117,12 @@ export function TripRow({ trip }: { trip: Trip }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={spoken(trip)}
-      onPress={() => openTrip(trip.id)}
+      onPress={open}
       className="flex-row items-center gap-3 rounded-[18px] border border-border bg-surface p-2.5 active:opacity-90"
     >
-      <TripCover trip={trip} style={{ width: 52, height: 52, borderRadius: 12 }} />
+      <View ref={photo} collapsable={false}>
+        <TripCoverImage trip={trip} cover={cover} style={{ width: 52, height: 52, borderRadius: 12 }} />
+      </View>
       <View className="flex-1 gap-1">
         <View className="flex-row flex-wrap items-center gap-2">
           <Text numberOfLines={1} className="shrink font-sans-bold text-[14px] text-ink">

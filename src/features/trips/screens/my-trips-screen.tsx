@@ -1,14 +1,15 @@
 import { router } from "expo-router";
-import { Archive, ArrowDownUp, Check, ChevronDown, ChevronUp, CircleAlert, Compass, LayoutGrid, List, Plus, Search, X } from "lucide-react-native";
+import { Archive, ArrowDownUp, Check, ChevronDown, ChevronUp, LayoutGrid, List, Plus, X } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
+import { CircleAlert, Compass, Search } from "@/shared/ui/brand-lucide";
 import { TAB_BAR_SPACE } from "@/features/shell/tab-bar";
 import { errorMessage } from "@/shared/api/errors";
 import { useApi } from "@/shared/api/use-api";
 import { useResource } from "@/shared/hooks/use-resource";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { Button, Callout, Chip, ResourceState, Screen, Sheet, TextField, Wolfi } from "@/shared/ui";
+import { Button, Callout, Chip, EmptyState, FlyIn, ResourceState, Screen, Sheet, TextField, useTabArrival } from "@/shared/ui";
 import { cn } from "@/shared/ui/cn";
 import { TripCard, TripRow } from "../components/trip-card";
 import { queryTrips, type TripSort } from "../model/trip-list-query";
@@ -50,19 +51,10 @@ function ViewToggle({ value, onChange }: { value: "card" | "row"; onChange: (v: 
 
 function EmptyTrips() {
   return (
-    <View className="items-center gap-3.5 rounded-xl border-2 border-dashed border-border px-6 py-9">
-      <Wolfi pose="sleep" size={150} label="Wolfi đang ngủ chờ chuyến đi mới" />
-      <Text accessibilityRole="header" className="text-center font-sans-extrabold text-[20px] tracking-[-0.4px] text-ink">
-        Chưa có chuyến đi nào
-      </Text>
-      <Text className="max-w-[290px] text-center font-sans text-[15px] leading-[22px] text-muted-foreground">
-        Tạo chuyến đầu tiên rồi rủ bạn bè vào cùng lên kế hoạch, hoặc xem thử một chuyến đi mẫu.
-      </Text>
-      <View className="mt-1 gap-2.5 self-stretch">
-        <Button label="Tạo chuyến đi" icon={Plus} onPress={() => router.push("/create-trip")} />
-        <Button label="Xem chuyến đi mẫu" variant="secondary" icon={Compass} onPress={() => router.push("/demo-trip")} />
-      </View>
-    </View>
+    <EmptyState size="page" scene="next" title="Bắt đầu chuyến đi đầu tiên" body="Chọn nơi muốn đến rồi rủ cả nhóm cùng lên kế hoạch, hoặc xem thử một chuyến đi mẫu.">
+      <Button label="Tạo chuyến đi" icon={Plus} onPress={() => router.push("/create-trip")} />
+      <Button label="Xem chuyến đi mẫu" variant="secondary" icon={Compass} onPress={() => router.push("/demo-trip")} />
+    </EmptyState>
   );
 }
 
@@ -123,72 +115,84 @@ export default function MyTripsScreen() {
   }, [searching, nextCursor, resource.loading, moreError]);
 
   const items = resource.data?.items ?? [];
+  const arrival = useTabArrival(1, !!resource.data);
   const plus = nextCursor ? "+" : "";
   const active = items.filter((trip) => trip.lifecycle !== "ARCHIVED");
   const archived = queryTrips(items.filter((trip) => trip.lifecycle === "ARCHIVED"), "ALL", query, sort);
   const visible = queryTrips(active, filter, query, sort);
   const count = (value: Filter) => (value === "ALL" ? active.length : active.filter((trip) => trip.lifecycle === value).length);
   const ahead = active.filter((trip) => trip.lifecycle === "UPCOMING" || trip.lifecycle === "ONGOING").length;
-  const renderTrip = (trip: Trip) => (view === "card" ? <TripCard key={trip.id} trip={trip} /> : <TripRow key={trip.id} trip={trip} />);
+  const renderTrip = (trip: Trip) => <FlyIn key={trip.id} late>{view === "card" ? <TripCard trip={trip} /> : <TripRow trip={trip} />}</FlyIn>;
 
   return (
     <Screen
       gap={14}
       bottomInset={TAB_BAR_SPACE}
+      arrival={arrival}
       refreshing={resource.loading && !!resource.data}
       onRefresh={() => {
         setMoreError(undefined);
         void resource.reload();
       }}
     >
-      <View className="flex-row items-end gap-3">
-        <View className="flex-1 gap-1">
-          <Text accessibilityRole="header" className="font-sans-extrabold text-[26px] leading-[30px] tracking-[-0.8px] text-ink">
-            Chuyến đi
-          </Text>
-          {resource.data && (
-            <Text className="font-sans text-[13px] text-muted-foreground">
-              {active.length}
-              {plus} chuyến · {ahead}
-              {plus} sắp tới
+      <FlyIn>
+        <View className="flex-row items-end gap-3">
+          <View className="flex-1 gap-1">
+            <Text accessibilityRole="header" className="font-sans-extrabold text-[26px] leading-[30px] tracking-[-0.8px] text-ink">
+              Chuyến đi
             </Text>
-          )}
-        </View>
-        <ViewToggle value={view} onChange={setView} />
-      </View>
-
-      <TextField
-        label="Tìm chuyến đi"
-        icon={Search}
-        placeholder="Tìm chuyến đi, điểm đến…"
-        value={query}
-        onChangeText={setQuery}
-        maxLength={200}
-        returnKeyType="search"
-        hideLabel
-        right={
-          <>
-            {searching && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Xóa tìm kiếm" hitSlop={10} onPress={() => setQuery("")}>
-                <X size={18} color={colors.mutedForeground} />
-              </Pressable>
+            {resource.data && (
+              <Text className="font-sans text-[13px] text-muted-foreground">
+                {active.length}
+                {plus} chuyến · {ahead}
+                {plus} sắp tới
+              </Text>
             )}
-            <Pressable accessibilityRole="button" accessibilityLabel="Sắp xếp chuyến đi" hitSlop={10} onPress={() => setSorting(true)}>
-              <ArrowDownUp size={18} color={sort === "default" ? colors.mutedForeground : colors.primary} />
-            </Pressable>
-          </>
-        }
-      />
+          </View>
+          <ViewToggle value={view} onChange={setView} />
+        </View>
+      </FlyIn>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-mx-5 grow-0" contentContainerClassName="gap-2 px-5">
-        {FILTERS.map(({ value, label }) => (
-          <Chip key={value} label={label} selected={filter === value} count={resource.data ? `${count(value)}${plus}` : undefined} onPress={() => setFilter(value)} />
-        ))}
-      </ScrollView>
+      <FlyIn>
+        <TextField
+          label="Tìm chuyến đi"
+          icon={Search}
+          placeholder="Tìm chuyến đi, điểm đến…"
+          value={query}
+          onChangeText={setQuery}
+          maxLength={200}
+          returnKeyType="search"
+          hideLabel
+          right={
+            <>
+              {searching && (
+                <Pressable accessibilityRole="button" accessibilityLabel="Xóa tìm kiếm" hitSlop={10} onPress={() => setQuery("")}>
+                  <X size={18} color={colors.mutedForeground} />
+                </Pressable>
+              )}
+              <Pressable accessibilityRole="button" accessibilityLabel="Sắp xếp chuyến đi" hitSlop={10} onPress={() => setSorting(true)}>
+                <ArrowDownUp size={18} color={sort === "default" ? colors.mutedForeground : colors.primary} />
+              </Pressable>
+            </>
+          }
+        />
+      </FlyIn>
+
+      <FlyIn>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-mx-5 grow-0" contentContainerClassName="gap-2 px-5">
+          {FILTERS.map(({ value, label }) => (
+            <Chip key={value} label={label} selected={filter === value} count={resource.data ? `${count(value)}${plus}` : undefined} onPress={() => setFilter(value)} />
+          ))}
+        </ScrollView>
+      </FlyIn>
 
       <ResourceState loading={resource.loading} error={resource.error} hasData={!!resource.data} onRetry={() => void resource.reload()} />
 
-      {resource.data && !items.length && <EmptyTrips />}
+      {resource.data && !items.length && (
+        <FlyIn late>
+          <EmptyTrips />
+        </FlyIn>
+      )}
 
       {resource.data && items.length > 0 && (
         <>
@@ -200,11 +204,9 @@ export default function MyTripsScreen() {
           )}
           {visible.map(renderTrip)}
           {!visible.length && (
-            <View className="items-center gap-2 rounded-xl border-2 border-dashed border-border px-6 py-8">
-              <Wolfi pose="surprised" size={110} />
-              <Text className="text-center font-sans-semibold text-[15px] text-ink">Không có chuyến phù hợp</Text>
-              <Text className="text-center font-sans text-[13px] text-muted-foreground">Thử đổi từ khóa hoặc bộ lọc.</Text>
-            </View>
+            <FlyIn late>
+              <EmptyState scene="search" title="Không có chuyến phù hợp" body="Thử đổi từ khóa hoặc bộ lọc." />
+            </FlyIn>
           )}
 
           {moreError && (
@@ -213,38 +215,44 @@ export default function MyTripsScreen() {
             </Callout>
           )}
           {nextCursor && (!searching || moreError) && (
-            <Button label="Xem thêm chuyến đi" variant="outline" size="md" loading={more} onPress={() => void loadMore()} />
+            <FlyIn late>
+              <Button label="Xem thêm chuyến đi" variant="outline" size="md" loading={more} onPress={() => void loadMore()} />
+            </FlyIn>
           )}
 
           {!searching && filter === "ALL" && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Tạo chuyến đi mới"
-              onPress={() => router.push("/create-trip")}
-              className="items-center gap-2.5 rounded-xl border-2 border-dashed border-border p-7 active:opacity-80"
-            >
-              <View className="h-[52px] w-[52px] items-center justify-center rounded-full bg-primary-soft">
-                <Plus size={24} color={colors.primary} />
-              </View>
-              <Text className="font-sans-bold text-[15px] text-primary">Tạo chuyến đi mới</Text>
-            </Pressable>
+            <FlyIn late>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Tạo chuyến đi mới"
+                onPress={() => router.push("/create-trip")}
+                className="items-center gap-2.5 rounded-xl border-2 border-dashed border-border p-7 active:opacity-80"
+              >
+                <View className="h-[52px] w-[52px] items-center justify-center rounded-full bg-primary-soft">
+                  <Plus size={24} color={colors.primary} />
+                </View>
+                <Text className="font-sans-bold text-[15px] text-primary">Tạo chuyến đi mới</Text>
+              </Pressable>
+            </FlyIn>
           )}
 
           {archived.length > 0 && filter === "ALL" && (
             <>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ expanded: showArchived }}
-                onPress={() => setShowArchived(!showArchived)}
-                className="h-11 flex-row items-center gap-2 px-1"
-              >
-                <Archive size={18} color={colors.mutedForeground} />
-                <Text className="flex-1 font-sans-bold text-[14px] text-muted-foreground">
-                  Đã lưu trữ ({archived.length}
-                  {plus})
-                </Text>
-                {showArchived ? <ChevronUp size={18} color={colors.mutedForeground} /> : <ChevronDown size={18} color={colors.mutedForeground} />}
-              </Pressable>
+              <FlyIn late>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showArchived }}
+                  onPress={() => setShowArchived(!showArchived)}
+                  className="h-11 flex-row items-center gap-2 px-1"
+                >
+                  <Archive size={18} color={colors.mutedForeground} />
+                  <Text className="flex-1 font-sans-bold text-[14px] text-muted-foreground">
+                    Đã lưu trữ ({archived.length}
+                    {plus})
+                  </Text>
+                  {showArchived ? <ChevronUp size={18} color={colors.mutedForeground} /> : <ChevronDown size={18} color={colors.mutedForeground} />}
+                </Pressable>
+              </FlyIn>
               {showArchived && archived.map((trip) => <TripRow key={trip.id} trip={trip} />)}
             </>
           )}
