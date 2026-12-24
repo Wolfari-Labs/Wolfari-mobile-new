@@ -16,7 +16,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#EAF0FF",
+        "backgroundColor": "#E6F7F6",
         "foregroundImage": "./assets/images/wolfari-adaptive-foreground.png",
         "monochromeImage": "./assets/images/wolfari-adaptive-monochrome.png"
       },
@@ -40,12 +40,12 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#EAF0FF",
+          "backgroundColor": "#E6F7F6",
           "image": "./assets/images/wolfari-splash-icon.png",
           "imageWidth": 152,
           "resizeMode": "contain",
           "dark": {
-            "backgroundColor": "#EAF0FF",
+            "backgroundColor": "#E6F7F6",
             "image": "./assets/images/wolfari-splash-icon.png"
           }
         }
@@ -73,7 +73,7 @@
         "expo-notifications",
         {
           "icon": "./assets/images/wolfari-notification.png",
-          "color": "#245CB8"
+          "color": "#0B6763"
         }
       ],
       "expo-sharing"

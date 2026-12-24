@@ -15,7 +15,7 @@ test("mobile branding uses Wolfari instead of Expo template assets", () => {
   assert.equal(expo.ios.icon, expo.icon);
   assert.equal(expo.android.icon ?? expo.icon, expo.icon);
   assert.equal(expo.android.adaptiveIcon.foregroundImage, "./assets/images/wolfari-adaptive-foreground.png");
-  assert.equal(expo.android.adaptiveIcon.backgroundColor, "#EAF0FF");
+  assert.equal(expo.android.adaptiveIcon.backgroundColor, "#E6F7F6");
   assert.equal(expo.android.adaptiveIcon.backgroundImage, undefined);
   assert.equal(expo.android.adaptiveIcon.monochromeImage, "./assets/images/wolfari-adaptive-monochrome.png");
   assert.equal(splash.image, "./assets/images/wolfari-splash-icon.png");
