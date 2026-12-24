@@ -42,7 +42,7 @@ export function destinationFromQr(payment: PaymentQr): Record<string, string> {
 const destinationScan = { label: "Quét/dán VietQR của tài khoản nhận", fill: destinationFromQr };
 const reasonDescription = "Bắt buộc nêu lý do. Thao tác giữ nguyên lịch sử; đảo sổ không tự trả lại tiền ngân hàng.";
 export const actionLabels: Record<string, string> = {
-  amount: "Sửa số tiền", waive: "Miễn đóng góp", cancel: "Hủy", "report-transfer": "Báo đã chuyển tiền", "confirm-received": "Xác nhận đã nhận đủ",
+  reissue: "Cấp lại khoản góp", amount: "Sửa số tiền", waive: "Miễn đóng góp", cancel: "Hủy", "report-transfer": "Báo đã chuyển tiền", "confirm-received": "Xác nhận đã nhận đủ",
   "reject-transfer": "Từ chối báo chuyển", reverse: "Đảo giao dịch", edit: "Sửa khoản chi", delete: "Xóa khoản chi nháp",
   submit: "Gửi duyệt khoản chi", withdraw: "Rút đề nghị chi", confirm: "Xác nhận đã chi", reject: "Từ chối khoản chi",
   "report-paid": "Báo đã hoàn tiền", "confirm-nonreceipt": "Báo chưa nhận tiền", "request-reversal": "Yêu cầu đảo hoàn tiền", "consent-reversal": "Đồng ý đảo hoàn tiền",
@@ -111,6 +111,28 @@ export function contributionRequestEditForm(fund: Fund, row: ContributionRequest
     } };
 }
 export function contributionForm(fund: Fund, row: Contribution, action: Parameters<typeof commands.contribution>[2], who: Namer = unnamedMember): FinanceFormSpec {
+  if (action === "reissue") {
+    return {
+      title: actionLabels.reissue,
+      description: "Khoản cũ sẽ bị hủy. Khoản mới giữ nguyên người góp và số tiền, dùng tài khoản nhận mặc định của người giữ quỹ hiện tại.",
+      summary: [{ label: "Số tiền", value: money(row.amount) }, { label: "Người góp", value: who(row.member_user_id) }],
+      fields: [reasonField],
+      build: values => commands.contribution(fund, row, action, { reason: text(values.reason ?? "", "Lý do") }),
+    };
+  }
+  if (action === "confirm-received" && row.previous_holder_confirmation_required) {
+    return {
+      title: actionLabels[action],
+      description: "Khoản này được chuyển cho người giữ quỹ trước. Chỉ ghi thu sau khi đã đối chiếu với họ.",
+      summary: [{ label: "Số tiền", value: money(row.amount) }, { label: "Người góp", value: who(row.member_user_id) }],
+      fields: [{ key: "verified", label: "Đối chiếu giao dịch", multiple: true,
+        options: [{ value: "yes", label: "Tôi đã kiểm tra người giữ quỹ trước đã nhận đủ tiền" }] }],
+      build: values => {
+        if (values.verified !== "yes") throw new Error("Cần đối chiếu với người giữ quỹ trước khi xác nhận.");
+        return commands.contribution(fund, row, action, { previous_holder_transfer_confirmed: true });
+      },
+    };
+  }
   const reason = ["waive", "cancel", "reject-transfer", "reverse"].includes(action);
   return { title: actionLabels[action], review: false,
     summary: [{ label: action === "amount" ? "Số tiền hiện tại" : "Số tiền", value: money(row.amount) }, { label: "Người góp", value: who(row.member_user_id) }],
@@ -164,11 +186,11 @@ export function refundActionForm(fund: Fund, row: Refund, action: Parameters<typ
 }
 /** Owner = Holder = recipient: another active member must verify the refund (FR-FN07). */
 export function refundVerifierForm(fund: Fund, row: Refund, members: Membership[], self: string, who: Namer = unnamedMember): FinanceFormSpec {
-  const candidates = memberOptions(members, self).filter(option => option.value !== fund.holder_user_id);
-  return { title: actionLabels["assign-verifier"], review: false, description: `${money(row.amount)} · Người nhận: ${who(row.member_user_id)}. Người nhận đồng thời là chủ nhóm và người giữ quỹ, nên một thành viên khác phải kiểm chứng việc đã hoàn tiền.`,
+  const candidates = memberOptions(members, self).filter(option => option.value !== (row.payer_user_id ?? fund.holder_user_id));
+  return { title: actionLabels["assign-verifier"], review: false, description: `${money(row.amount)} · Người nhận: ${who(row.member_user_id)}. Người nhận đồng thời là trưởng nhóm và là người báo chi. Cần một thành viên khác kiểm chứng.`,
     ...(row.verifier_user_id ? { initial: { verifier: row.verifier_user_id } } : {}),
     fields: [{ key: "verifier", label: "Người kiểm chứng", options: candidates }],
-    build: values => { if (!candidates.some(option => option.value === values.verifier)) throw new Error("Chọn một thành viên khác người giữ quỹ."); return commands.refundVerifier(fund, row, values.verifier); } };
+    build: values => { if (!candidates.some(option => option.value === values.verifier)) throw new Error("Chọn một thành viên khác người báo chi."); return commands.refundVerifier(fund, row, values.verifier); } };
 }
 export function handoverCreateForm(fund: Fund, members: Membership[], self: string): FinanceFormSpec {
   const candidates = memberOptions(members, self).filter(option => option.value !== fund.holder_user_id);

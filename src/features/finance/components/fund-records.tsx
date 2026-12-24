@@ -263,7 +263,7 @@ function ContributionRow({ item, request, fund, userId, actor, locked, who, open
   const allocationActor = { ...actor, writable: actor.writable && request.status === "OPEN" };
   const mine = item.member_user_id === userId;
   const actions = contributionActions(item, allocationActor);
-  const payable = allocationActor.writable && mine && item.status === "PENDING";
+  const payable = allocationActor.writable && mine && item.status === "PENDING" && item.instruction_valid !== false;
   return (
     <View className="gap-2.5 border-t border-border pt-3">
       <View className="flex-row items-center gap-3">

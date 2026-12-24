@@ -1,25 +1,14 @@
 import http from "node:http";
 import { closeSync, openSync, readFileSync } from "node:fs";
-import { mkdir, readFile, stat } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
 
 const root = path.resolve(process.env.WOLFARI_EXPORT_DIR ?? "dist");
-const available = [
-  "auth",
-  "trip",
-  "order",
-  "backend-features",
-  "finance",
-  "payment-simulation",
-  "finance-price-watch",
-  "dress-code",
-  "packing",
-  "places",
-  "mobile-completion",
-  "reliability",
-  "mobile-parity",
-];
+const available = (await readdir(new URL("../tests/ui/", import.meta.url)))
+  .filter(file => file.endsWith("-flow.mjs"))
+  .map(file => file.slice(0, -"-flow.mjs".length));
+if (!available.length) throw Error("No UI flows found under tests/ui.");
 const selected = process.argv.slice(2);
 const suites = selected.length ? selected : available;
 if (suites.some((name) => !available.includes(name)))

@@ -4,6 +4,7 @@ import { authErrorMessage } from "../src/features/auth/auth-errors.ts";
 import { ApiError } from "../src/shared/api/api-client.ts";
 
 test("web origin rejection explains the server configuration instead of asking to retry", () => {
+  assert.match(authErrorMessage(new ApiError("EMAIL_VERIFICATION_REQUIRED", "", 403)), /xác minh email/);
   for (const code of ["PERMISSION_DENIED", "REQUEST_FAILED"]) {
     const message = authErrorMessage(new ApiError(code, "Không thể hoàn tất yêu cầu", 403));
     assert.match(message, /từ chối yêu cầu xác thực/);

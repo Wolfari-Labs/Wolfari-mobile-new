@@ -12,6 +12,7 @@ export type Capabilities = {
   max_infants: number;
   max_passengers: number;
   currencies: string[];
+  airports?: { code: string; timezone: string }[];
 };
 
 /** Older servers have no capabilities API: offer everything and let the server decide. */
@@ -47,9 +48,23 @@ export function decodeCapabilities(value: unknown): Capabilities {
   const journeys = list(row.journey_types, JOURNEYS) as Capabilities['journey_types'];
   const cabins = list(row.cabin_classes, CABINS);
   // A source that compares nothing cannot be offered at all.
-  if (!journeys.length || !cabins.length || count(row.max_adults) < 1)
+  if (!journeys.length || !cabins.length || count(row.max_adults) < 1 || count(row.max_passengers) < 1)
     throw new ApiError('INVALID_RESPONSE', 'Thông tin nguồn giá không hợp lệ.');
+  const airports = row.airports;
+  if (airports !== undefined && !Array.isArray(airports))
+    throw new ApiError('INVALID_RESPONSE', 'Danh sách sân bay không hợp lệ.');
   return {
+    ...(airports && { airports: airports.map((airport: unknown) => {
+      const { code, timezone } = (airport ?? {}) as Record<string, unknown>;
+      if (typeof code !== 'string' || !/^[A-Z]{3}$/.test(code) || typeof timezone !== 'string' || !timezone)
+        throw new ApiError('INVALID_RESPONSE', 'Thông tin sân bay không hợp lệ.');
+      try {
+        new Intl.DateTimeFormat('en', { timeZone: timezone });
+      } catch {
+        throw new ApiError('INVALID_RESPONSE', 'Múi giờ sân bay không hợp lệ.');
+      }
+      return { code, timezone };
+    }) }),
     provider: row.provider,
     available: row.available,
     journey_types: journeys,
@@ -57,7 +72,7 @@ export function decodeCapabilities(value: unknown): Capabilities {
     max_adults: count(row.max_adults),
     max_children: count(row.max_children),
     max_infants: count(row.max_infants),
-    max_passengers: Math.max(1, count(row.max_passengers)),
+    max_passengers: count(row.max_passengers),
     currencies: list(row.currencies, ['VND']),
   };
 }

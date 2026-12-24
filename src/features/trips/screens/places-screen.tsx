@@ -15,7 +15,7 @@ import { ArrivalProvider, Button, Callout, EmptyState, Eyebrow, FlyIn, Heading, 
 import { cn } from "@/shared/ui/cn";
 import { PlaceCard } from "../components/place-card";
 import { usePlaceSelection } from "../components/place-selection";
-import { TripMap, type MapPoint, type MapRoute } from "../components/trip-map";
+import { mapAvailable, TripMap, type MapPoint, type MapRoute } from "../components/trip-map";
 import { sectionOrder, switchTripSection, TRIP_BAR_SPACE, TripTabBar } from "../components/trip-navigation";
 import { useTrip } from "../hooks/use-trip";
 import { activityMinutes, nextSlot } from "../model/auto-schedule";
@@ -419,7 +419,7 @@ export default function PlacesScreen() {
       </Screen>
     );
 
-  const mapHeight = Math.max(360, Math.min(540, height * 0.54));
+  const mapHeight = mapAvailable ? Math.max(360, Math.min(540, height * 0.54)) : insets.top + 198;
   return (
     <View className="flex-1 bg-background">
       <ScrollView
@@ -430,7 +430,7 @@ export default function PlacesScreen() {
         refreshControl={<RefreshControl refreshing={resource.loading} onRefresh={() => void resource.reload()} tintColor={colors.primary} colors={[colors.primary]} />}
       >
         <View style={{ height: mapHeight }} className="bg-primary-soft">
-          <TripMap
+          {mapAvailable ? <TripMap
             points={points}
             selectedId={selected}
             onSelect={setSelected}
@@ -439,7 +439,11 @@ export default function PlacesScreen() {
             fitKey={`${tab}:${routeDay}:${fitKey}`}
             onUserMove={tab === "explore" ? setMoved : undefined}
             height={mapHeight}
-          />
+          /> : (
+            <View className="flex-1 justify-end px-5 pb-8">
+              <Text className="text-center font-sans text-sm text-ink">Bản đồ chưa được cấu hình. Bạn vẫn có thể tìm và lưu địa điểm từ danh sách.</Text>
+            </View>
+          )}
           <View pointerEvents="box-none" style={{ position: "absolute", top: insets.top + 10, left: 16, right: 16, gap: 8, zIndex: 500 }}>
             <View className="flex-row items-center gap-2">
               <Pressable accessibilityRole="button" accessibilityLabel="Quay lại" onPress={back} style={shadowCard} className="h-12 w-12 items-center justify-center rounded-full border border-border bg-surface">
@@ -495,7 +499,7 @@ export default function PlacesScreen() {
               ))}
             </ScrollView>
           </View>
-          <View pointerEvents="box-none" style={{ position: "absolute", bottom: 34, left: 16, right: Platform.OS === "web" ? 58 : 16, zIndex: 500 }} className="flex-row items-end justify-between">
+          {mapAvailable && <View pointerEvents="box-none" style={{ position: "absolute", bottom: 34, left: 16, right: Platform.OS === "web" ? 58 : 16, zIndex: 500 }} className="flex-row items-end justify-between">
             <View className="flex-row gap-1.5">
               <MapChip label="Số" a11y="Bản đồ số" selected={mapType === "standard"} onPress={() => setMapType("standard")} />
               <MapChip label="Giấy" a11y="Bản đồ giấy" selected={mapType === "paper"} onPress={() => setMapType("paper")} />
@@ -512,8 +516,8 @@ export default function PlacesScreen() {
                 <LocateFixed size={20} color={colors.ink} />
               </Pressable>
             )}
-          </View>
-          {marked && !searching && (
+          </View>}
+          {mapAvailable && marked && !searching && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Chi tiết ${marked.place.name}`}

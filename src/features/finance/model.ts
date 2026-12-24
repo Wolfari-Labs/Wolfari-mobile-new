@@ -25,9 +25,28 @@ export type FinanceActor = { userId: string; owner: boolean; writable: boolean; 
 export function financeActor(fund: Fund, userId: string, owner: boolean, archived: boolean): FinanceActor {
   return { userId, owner, writable: fund.status === "OPEN" && !archived, holder: fund.holder_user_id === userId };
 }
+// Only expose commands implemented on mobile. The Gateway evaluates each row for this viewer.
+function viewerActions<T extends string>(codes: string[], commands: Record<string, T>): T[] {
+  return codes.flatMap(code => Object.hasOwn(commands, code) ? [commands[code]] : []);
+}
+const contributionCommands = {
+  UPDATE_AMOUNT: "amount", REISSUE: "reissue", WAIVE: "waive", CANCEL: "cancel", REPORT_TRANSFER: "report-transfer",
+  CONFIRM_RECEIVED: "confirm-received", REJECT_TRANSFER: "reject-transfer", REVERSE: "reverse",
+} as const;
+const expenseCommands = {
+  UPDATE: "edit", DELETE: "delete", SUBMIT: "submit", WITHDRAW: "withdraw",
+  CONFIRM: "confirm", REJECT: "reject", REVERSE: "reverse",
+} as const;
+const refundCommands = {
+  ASSIGN_VERIFIER: "assign-verifier", REPORT_PAID: "report-paid", CONFIRM_RECEIVED: "confirm-received",
+  CONFIRM_NONRECEIPT: "confirm-nonreceipt", CANCEL: "cancel", REQUEST_REVERSAL: "request-reversal",
+  CONSENT_REVERSAL: "consent-reversal", REVERSE: "reverse",
+} as const;
+
 export function contributionActions(row: Contribution, actor: FinanceActor) {
   if (!actor.writable) return [];
-  const actions: ("amount" | "waive" | "cancel" | "report-transfer" | "confirm-received" | "reject-transfer" | "reverse")[] = [];
+  if (row.available_actions !== undefined) return viewerActions(row.available_actions, contributionCommands);
+  const actions: (typeof contributionCommands)[keyof typeof contributionCommands][] = [];
   if (row.status === "PENDING") {
     if (actor.owner) actions.push("amount", "waive", "cancel");
     if (row.member_user_id === actor.userId) actions.push("report-transfer");
@@ -38,7 +57,8 @@ export function contributionActions(row: Contribution, actor: FinanceActor) {
 }
 export function expenseActions(row: Expense, actor: FinanceActor) {
   if (!actor.writable) return [];
-  const actions: ("edit" | "delete" | "submit" | "withdraw" | "confirm" | "reject" | "reverse")[] = [];
+  if (row.available_actions !== undefined) return viewerActions(row.available_actions, expenseCommands);
+  const actions: (typeof expenseCommands)[keyof typeof expenseCommands][] = [];
   if (row.status === "DRAFT" && (actor.owner || row.created_by_user_id === actor.userId)) actions.push("edit", "delete", "submit");
   if (row.status === "SUBMITTED") {
     if (row.created_by_user_id === actor.userId) actions.push("withdraw");
@@ -47,27 +67,27 @@ export function expenseActions(row: Expense, actor: FinanceActor) {
   if (row.status === "CONFIRMED" && actor.holder) actions.push("reverse");
   return actions;
 }
-/** Trip context the refund verification rule needs; omit it to keep the recipient-only rule. */
+/** Older responses need the Trip context. After handover, the reporting payer stays the same. */
 export type RefundContext = { holderUserId: string; ownerUserId: string | null; activeMemberCount: number };
-/**
- * Mirrors the Backend rule (FR-FN07): the payer (Holder) never verifies their own refund alone.
- * Recipient ≠ Holder → recipient; recipient = Holder ≠ Owner → Owner; Owner = Holder = recipient →
- * the member the Owner assigned (single-member Trip: self, without independent verification).
- * Display hint only; the server stays authoritative (after a handover it keeps the original payer).
- */
 export function refundConfirmer(row: Refund, ctx: RefundContext): string | null {
-  if (row.member_user_id !== ctx.holderUserId) return row.member_user_id;
-  if (ctx.ownerUserId && ctx.ownerUserId !== ctx.holderUserId) return ctx.ownerUserId;
-  if (ctx.activeMemberCount === 1) return ctx.holderUserId;
+  if (row.next_confirmer_user_id !== undefined) return row.next_confirmer_user_id;
+  if (row.verifier_required) return null;
+  const payer = row.payer_user_id ?? ctx.holderUserId;
+  if (row.member_user_id !== payer) return row.member_user_id;
+  if (ctx.ownerUserId && ctx.ownerUserId !== payer) return ctx.ownerUserId;
+  if (ctx.activeMemberCount === 1) return payer;
   return row.verifier_user_id ?? null;
 }
 export function refundNeedsVerifier(row: Refund, ctx: RefundContext) {
-  return row.member_user_id === ctx.holderUserId && ctx.ownerUserId === ctx.holderUserId && ctx.activeMemberCount > 1
+  if (row.verifier_required !== undefined) return row.verifier_required;
+  const payer = row.payer_user_id ?? ctx.holderUserId;
+  return row.member_user_id === payer && ctx.ownerUserId === payer && ctx.activeMemberCount > 1
     && (row.status === "PENDING" || row.status === "HOLDER_REPORTED");
 }
 export function refundActions(row: Refund, actor: FinanceActor, ctx?: RefundContext) {
   if (!actor.writable) return [];
-  const actions: ("assign-verifier" | "report-paid" | "confirm-received" | "confirm-nonreceipt" | "cancel" | "request-reversal" | "consent-reversal" | "reverse")[] = [];
+  if (row.available_actions !== undefined) return viewerActions(row.available_actions, refundCommands);
+  const actions: (typeof refundCommands)[keyof typeof refundCommands][] = [];
   const self = row.member_user_id === actor.userId;
   if (ctx && actor.owner && refundNeedsVerifier(row, ctx)) actions.push("assign-verifier");
   if (row.status === "PENDING") {

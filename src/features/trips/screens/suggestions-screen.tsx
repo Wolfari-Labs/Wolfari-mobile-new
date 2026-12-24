@@ -14,6 +14,10 @@ import { useTrip } from "../hooks/use-trip";
 import { appliedMessage, initialSelection, itemContext, itemTitle, sourceLine, warningLabel } from "../model/suggestions";
 import type { Recommendation, RecommendationItem, RecommendationType } from "../types";
 
+import { dressCodeForm, type DressCodeForm } from "../model/dress-code";
+import { sortedActivities, tripDays } from "../utils";
+import { DressSheet } from "./dress-code-screen";
+
 const TYPES: { value: RecommendationType; label: string }[] = [
   { value: "ALL", label: "Tất cả" },
   { value: "PACKING", label: "Hành lý" },
@@ -28,6 +32,7 @@ export default function SuggestionsScreen() {
   const trip = useTrip(true);
   const { data, api, id } = trip;
   const preview = useResource(useCallback((signal: AbortSignal) => api.trips.previewRecommendation(id, { type }, signal), [api, id, type]));
+  const [draft, setDraft] = useState<DressCodeForm>();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<"apply" | "ignore">();
   const [failure, setFailure] = useState<{ message: string; stale: boolean }>();
@@ -55,7 +60,8 @@ export default function SuggestionsScreen() {
 
   async function apply(recommendation: Recommendation) {
     if (busy || !selected.size) return;
-    const item_ids = recommendation.items.filter((item) => selected.has(item.id)).map((item) => item.id);
+    const item_ids = recommendation.items.filter((item) => item.kind === "PACKING" && selected.has(item.id)).map((item) => item.id);
+    if (!item_ids.length) return;
     const intent = JSON.stringify([recommendation.id, item_ids]);
     // A lost response is retried with the same key, so the server applies it once.
     if (attempt.current?.intent !== intent) attempt.current = { intent, key: randomUUID() };
@@ -99,7 +105,7 @@ export default function SuggestionsScreen() {
       onRefresh={() => void preview.reload()}
       refreshing={preview.loading && !!rec}
       footer={
-        rec && rec.items.length > 0 ? (
+        rec && packing.length > 0 ? (
           <>
             {failure && (
               <Callout icon={CircleAlert} tone="danger" live>
@@ -117,7 +123,7 @@ export default function SuggestionsScreen() {
       }
     >
       <TopBar title="Gợi ý cho chuyến đi" subtitle={data?.trip.name} />
-      <Text tone="muted">Wolfari xem lịch trình và dự báo thời tiết rồi gợi ý. Danh sách của nhóm chỉ thay đổi khi bạn bấm Thêm.</Text>
+      <Text tone="muted">Wolfari xem lịch trình và dự báo thời tiết rồi gợi ý. Bạn có thể thêm hành lý vào kế hoạch và soạn riêng đề xuất trang phục.</Text>
       <Segmented label="Loại gợi ý" options={TYPES} value={type} onChange={setType} />
       {trip.error && !data && (
         <Callout icon={CircleAlert} tone="danger">
@@ -154,7 +160,23 @@ export default function SuggestionsScreen() {
           ) : (
             <>
               {packing.length > 0 && <Group title="Hành lý" items={packing} selected={selected} disabled={!canApply} onToggle={toggle} activities={activities} />}
-              {dress.length > 0 && <Group title="Dress code" items={dress} selected={selected} disabled={!canApply} onToggle={toggle} activities={activities} />}
+              {dress.length > 0 && <Text weight="extrabold" size="lg">Đề xuất trang phục</Text>}
+              {dress.map(item => (
+                <View key={item.id} className="gap-2 rounded-xl border border-border bg-surface p-4">
+                  <Text weight="bold">{itemTitle(item)}</Text>
+                  <Text size="sm" tone="muted">{itemContext(item, activities)}</Text>
+                  {item.reasons.map(reason => <Text key={reason} size="sm">{reason}</Text>)}
+                  {canEdit && data && item.dress_code && <Button label="Soạn đề xuất" size="sm" variant="secondary" onPress={() => {
+                    const code = item.dress_code!;
+                    const form = dressCodeForm(undefined, tripDays(data.trip), activities);
+                    setDraft({ ...form, label: code.label, description: code.description ?? "",
+                      ...(code.activity_id && { scope: "ACTIVITY" as const, activity: code.activity_id }) });
+                  }} />}
+                </View>
+              ))}
+              {draft && data && <DressSheet initial={draft} resource={trip} days={tripDays(data.trip)}
+                activities={sortedActivities(activities)} planVersion={data.plan.plan_version}
+                onClose={() => setDraft(undefined)} onSaved={async () => { await trip.reload(); await preview.reload(); }} />}
             </>
           )}
           {rec.sources.length > 0 && (

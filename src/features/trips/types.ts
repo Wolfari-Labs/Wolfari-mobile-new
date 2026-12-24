@@ -32,8 +32,31 @@ export type SelectedLocation = { id: string; name: string; address: string | nul
 export type PackingItem = { id: string; name: string; quantity: string; unit: string | null; note: string | null; category: string | null; assigned_member_id: string | null; due_at: string | null; status: "TODO" | "COMPLETED"; completed_by_user_id?: string | null; plan_version?: number };
 export type PackingInput = Pick<PackingItem, "name" | "quantity" | "unit" | "note" | "category" | "assigned_member_id" | "due_at"> & { expected_plan_version: number };
 export type DressCode = { id: string; scope_type: "TRIP" | "DAY" | "ACTIVITY"; plan_date: string | null; activity_id: string | null; label: string; description: string | null; plan_version?: number; reference_image_available?: boolean };
-/** API051/052 body. PATCH keeps omitted fields, so public_description is never sent from mobile. */
-export type DressCodeInput = { scope_type: DressCode["scope_type"]; plan_date: string | null; activity_id: string | null; label: string; description: string | null; expected_plan_version: number; reference_image_id?: string | null };
+/** The old Plan entries stay readable. All new writes use the v2 proposal workflow. */
+export type DressOption = {
+  id: string; label: string; media_ids?: string[]; outfit_id?: string | null; combination_id?: string | null;
+  description?: string | null; value: { mode: string; name?: string; accepted_variants?: string[] };
+};
+export type DressProposal = {
+  id: string; title: string; instruction: string | null; version: number; scope_key: string;
+  scope_type: DressCode["scope_type"] | "SESSION"; plan_date: string | null; target_id: string | null;
+  selection_mode: "ALL" | "SELECTED"; status: "DRAFT" | "VOTING" | "CLOSED" | "CONFIRMED" | "CANCELLED";
+  content_locked: boolean; can_confirm: boolean;
+  questions: { attribute: "COLOR" | "GARMENT"; options: DressOption[] }[];
+};
+export type DressWorkspace = {
+  schema_version: 2; trip_id: string; plan_version: number; proposals: DressProposal[];
+  permissions: { can_edit: boolean; can_confirm: boolean; can_vote: boolean };
+  decisions: { scope_key: string; scope_version: number; active: boolean; proposal_id: string }[];
+};
+export type DressCodeInput = {
+  schema_version: 2; scope_type: DressCode["scope_type"]; plan_date?: string; target_id?: string;
+  title: string; instruction: string | null; expected_plan_version: number; expected_version?: number;
+  required_attributes: ["GARMENT"]; selection_mode: "ALL"; activity_ids: [];
+  questions: [{ attribute: "GARMENT"; options: [{ id?: string; label: string; value: {
+    mode: "REQUIRED" | "RECOMMENDED"; name: string; accepted_variants: [];
+  } }] }];
+};
 export type Plan = { trip_id: string; plan_version: number; export_revision: number; activities: Activity[]; selected_locations: SelectedLocation[]; dress_codes: DressCode[]; packing_items: PackingItem[]; permissions: { can_read: boolean; can_edit: boolean; can_complete: boolean };
   /** Writers this server offers beyond activities; absent on older backends. */
   capabilities?: { dress_codes_write?: boolean; dress_code_images_write?: boolean; packing_write?: boolean; locations_write?: boolean } };

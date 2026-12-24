@@ -18,7 +18,9 @@ export function createAccountApi(client: ApiClient) {
     confirmEmailCode: (email: string, code: string) => client.request<AcceptedResponse>("/auth/email-verifications/confirm", {
       method: "POST", body: { email: email.trim().toLowerCase(), code },
     }),
-    resendVerification: () => client.request<AcceptedResponse>("/auth/email-verifications", { method: "POST", body: {} }),
+    resendVerification: (email?: string) => client.request<AcceptedResponse>("/auth/email-verifications", {
+      method: "POST", body: email === undefined ? {} : { email: email.trim().toLowerCase() },
+    }),
     changePassword: (current_password: string, new_password: string) => client.request<AcceptedResponse>("/me/password-change", {
       method: "POST", body: { current_password, new_password }, retryAuth: false,
     }),

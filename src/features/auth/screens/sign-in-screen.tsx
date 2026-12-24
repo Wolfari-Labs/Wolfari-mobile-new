@@ -4,6 +4,7 @@ import { Keyboard, View, type TextInputInstance } from "react-native";
 
 import { CircleCheck, CircleAlert, Lock, Mail, Ticket } from "@/shared/ui/brand-lucide";
 import { pendingInvitation } from "@/features/trips/pending-invitation";
+import { ApiError } from "@/shared/api/api-client";
 import { Button, Callout, Display, EmptyScene, Hand, LinkText, Mark, Screen, Text, TextField } from "@/shared/ui";
 import { authErrorMessage } from "../auth-errors";
 import { AuthBack, OrLine, PromptLink } from "../components/auth-parts";
@@ -47,7 +48,13 @@ export default function SignInScreen() {
         router.replace(home());
       }
     } catch (cause) {
-      if (mounted.current) setError(authErrorMessage(cause));
+      if (!mounted.current) return;
+      if (cause instanceof ApiError && cause.status === 403 && cause.code === "EMAIL_VERIFICATION_REQUIRED") {
+        setPassword("");
+        router.replace({ pathname: "/verify-email", params: { email: email.trim().toLowerCase() } });
+      } else {
+        setError(authErrorMessage(cause));
+      }
     } finally {
       submitting.current = false;
       if (mounted.current) setLoading(false);

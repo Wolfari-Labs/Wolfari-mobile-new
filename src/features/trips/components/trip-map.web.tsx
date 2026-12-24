@@ -7,6 +7,7 @@ import { fitRegion, type MapRegion } from "../model/place";
 import { MAP_TONES, ROUTE_COLORS, type TripMapProps } from "./trip-map.types";
 
 export type { MapPoint, MapRoute } from "./trip-map.types";
+export const mapAvailable = true;
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 

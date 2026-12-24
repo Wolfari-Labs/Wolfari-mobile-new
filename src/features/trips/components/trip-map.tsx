@@ -1,3 +1,4 @@
+import Constants from "expo-constants";
 import { memo, useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import MapView, { Marker, Polyline, type MapStyleElement } from "react-native-maps";
@@ -43,6 +44,10 @@ const Pin = memo(function Pin({ point, selected, onSelect }: { point: MapPoint; 
     </Marker>
   );
 });
+
+// Expo Go supplies its own key. Standalone Android must not mount the native map without one.
+export const mapAvailable = Platform.OS !== "android" || Constants.expoGoConfig != null
+  || Constants.expoConfig?.extra?.androidMapsConfigured === true;
 
 export function TripMap({ points, selectedId, onSelect, route, mapType = "standard", onUserMove, fitKey, height = 300 }: TripMapProps) {
   const map = useRef<MapView>(null);

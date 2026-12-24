@@ -397,7 +397,6 @@ test('Price Watch reads metadata pagination/stale separately from observations, 
 const searchApiCapabilities = {
   provider: 'SEARCHAPI_GOOGLE_FLIGHTS',
   available: true,
-  unavailable_reason: null,
   journey_types: ['ONE_WAY'],
   cabin_classes: ['ECONOMY'],
   passengers: {
@@ -409,7 +408,9 @@ const searchApiCapabilities = {
   currencies: ['VND'],
 };
 test('Price Watch reads the source capabilities and rejects malformed ones', async () => {
-  let data = searchApiCapabilities;
+  const { passengers, ...common } = searchApiCapabilities;
+  const source = { ...common, max_adults: passengers.adults.max, max_children: 0, max_infants: 0, max_passengers: 1 };
+  let data = source;
   const paths = [];
   const api = createPriceWatchApi(
     createApiClient({
@@ -421,16 +422,18 @@ test('Price Watch reads the source capabilities and rejects malformed ones', asy
     }),
   );
   assert.deepEqual(await api.capabilities(), searchApiCapabilities);
-  assert.deepEqual(paths, ['/api/v1/price-watches/capabilities']);
+  assert.deepEqual(paths, ['/api/v1/price-watch-capabilities']);
   for (const broken of [
     { journey_types: [] },
     { journey_types: ['MULTI_CITY'] },
     { cabin_classes: [] },
     { available: 'yes' },
-    { passengers: { ...searchApiCapabilities.passengers, adults: { min: 0, max: 1 } } },
-    { passengers: { ...searchApiCapabilities.passengers, children: { min: 2, max: 1 } } },
+    { max_adults: 0 },
+    { max_children: -1 },
+    { max_passengers: 0 },
+    { airports: [{ code: 'SGN', timezone: 'invalid-zone' }] },
   ]) {
-    data = { ...searchApiCapabilities, ...broken };
+    data = { ...source, ...broken };
     await assert.rejects(api.capabilities(), (e) => e.code === 'INVALID_RESPONSE');
   }
 });

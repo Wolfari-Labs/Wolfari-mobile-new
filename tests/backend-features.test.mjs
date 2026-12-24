@@ -44,6 +44,9 @@ test("account APIs match the strict Identity DTOs and do not retry a wrong curre
   assert.deepEqual(calls.at(-1).body, { email: "demo@example.test", code: "654321", new_password: "new-password" });
   await api.resendVerification();
   assert.deepEqual(calls.at(-1).body, {});
+  await api.resendVerification("  DEMO@EXAMPLE.TEST ");
+  assert.equal(calls.at(-1).path, "/auth/email-verifications");
+  assert.deepEqual(calls.at(-1).body, { email: "demo@example.test" });
   await api.changePassword("old", "new");
   assert.deepEqual(calls.at(-1).body, { current_password: "old", new_password: "new" });
   assert.equal(calls.at(-1).retryAuth, false);

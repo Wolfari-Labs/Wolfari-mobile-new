@@ -84,7 +84,7 @@ export function PriceBoard({ watch, own, limit, onLimit }: {
           <Text weight="extrabold" tone="inverse" className="text-[28px]">{q.destination}</Text>
         </View>
         <Text size="sm" tone="inverse" className="opacity-80">
-          {`${historyTimeLabel(q.departure_at, WATCH_TIMEZONE)} · ${passengers(q.passengers)}`}
+          {`${historyTimeLabel(q.departure_at, q.departure_timezone ?? WATCH_TIMEZONE)} · ${passengers(q.passengers)}`}
         </Text>
         <View className="flex-row flex-wrap gap-2">
           {below && watch.status === "ACTIVE" ? (
