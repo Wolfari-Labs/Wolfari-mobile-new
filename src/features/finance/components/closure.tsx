@@ -1,7 +1,7 @@
-import { CircleCheck } from "lucide-react-native";
 import { useCallback, useState } from "react";
 import { Text, View } from "react-native";
 
+import { CircleCheck } from "@/shared/ui/brand-lucide";
 import { useApi } from "@/shared/api/use-api";
 import { useResource } from "@/shared/hooks/use-resource";
 import { useTheme } from "@/shared/theme/theme-provider";

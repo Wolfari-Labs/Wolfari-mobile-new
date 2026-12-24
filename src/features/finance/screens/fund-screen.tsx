@@ -1,8 +1,9 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { CircleAlert, Clock3, HandCoins, Landmark, Lock, PiggyBank, Plus, Settings2, Users, Wallet, type LucideIcon } from "lucide-react-native";
+import { Landmark, Plus, type LucideIcon } from "lucide-react-native";
 import { useCallback, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
+import { CircleAlert, Clock3, HandCoins, Lock, PiggyBank, Settings2, Users, Wallet } from "@/shared/ui/brand-lucide";
 import { paymentSandboxEnabled } from "@/features/payments/sandbox-config";
 import { TripPage } from "@/features/trips/components/trip-page";
 import { useTrip } from "@/features/trips/hooks/use-trip";
@@ -10,14 +11,17 @@ import type { Trip } from "@/features/trips/types";
 import { useApi } from "@/shared/api/use-api";
 import { useResource } from "@/shared/hooks/use-resource";
 import { OperationBanner } from "@/shared/operations/operation-banner";
+import { useAccessibilityPreferences } from "@/shared/hooks/use-accessibility-preferences";
 import { useTheme } from "@/shared/theme/theme-provider";
+import { FlyIn } from "@/shared/ui/arrival";
 import { Badge, TONES, type Tone } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Callout } from "@/shared/ui/callout";
 import { Segmented } from "@/shared/ui/choice";
 import { cn } from "@/shared/ui/cn";
 import { ResourceState } from "@/shared/ui/resource-state";
-import { Wolfi } from "@/shared/ui/brand";
+import { EmptyScene } from "@/shared/ui/empty-scene";
+import { WaterCard } from "../components/water-card";
 import { ContributionList, ExpenseList, LedgerList } from "../components/fund-records";
 import { contributionRequestForm, enableForm, expenseForm } from "../forms";
 import { money } from "../model";
@@ -39,7 +43,7 @@ export function FundScreen() {
   const ws = useFundWorkspace(resource.data?.trip, resource.id);
   return (
     <>
-      <TripPage resource={resource} section="fund" onRefresh={() => void Promise.all([resource.reload(), ws.reload()])}>
+      <TripPage resource={resource} section="fund" ready={ws.fundResource.data !== undefined} onRefresh={() => void Promise.all([resource.reload(), ws.reload()])}>
         {({ trip }) => <FundBody ws={ws} trip={trip} />}
       </TripPage>
       {ws.sheets}
@@ -58,13 +62,15 @@ function FundBody({ ws, trip }: { ws: FundWorkspace; trip: Trip }) {
         <OpenFund ws={ws} fund={fund} trip={trip} />
       ) : (
         fundResource.data === null && (
-          <FundIntro
-            budget={trip.budget_amount}
-            members={members.data?.length}
-            canOpen={ws.owner && !ws.archived}
-            disabled={ws.locked || !members.data || members.loading || !!members.error}
-            onOpen={() => ws.open(enableForm(trip.id, members.data!, ws.userId, trip.budget_amount))}
-          />
+          <FlyIn>
+            <FundIntro
+              budget={trip.budget_amount}
+              members={members.data?.length}
+              canOpen={ws.owner && !ws.archived}
+              disabled={ws.locked || !members.data || members.loading || !!members.error}
+              onOpen={() => ws.open(enableForm(trip.id, members.data!, ws.userId, trip.budget_amount))}
+            />
+          </FlyIn>
         )
       )}
     </>
@@ -92,6 +98,9 @@ function OpenFund({ ws, fund, trip }: { ws: FundWorkspace; fund: Fund; trip: Tri
   const contributed = records.data?.totals.contributed;
   const budget = fund.budget_amount && BigInt(fund.budget_amount) > 0n ? BigInt(fund.budget_amount) : undefined;
   const ratio = budget && spent ? Math.min(1, Number((BigInt(spent) * 1000n) / budget) / 1000) : 0;
+  // The water is full at the budget, or without one at the most the fund has held.
+  const waterFull = budget ? Number(budget) : Math.max(Number(contributed ?? 0), Number(fund.current_balance));
+  const { reduceMotion } = useAccessibilityPreferences();
   const recorder = ws.members.data?.find((member) => member.user_id === userId)?.display_name || ws.who(userId);
   const addExpense = () => { setTab("expenses"); ws.open(expenseForm(fund, trip.timezone, recorder)); };
   const createRound = owner && writable && eligible && ws.members.data
@@ -102,11 +111,13 @@ function OpenFund({ ws, fund, trip }: { ws: FundWorkspace; fund: Fund; trip: Tri
 
   return (
     <>
-      <View className="flex-row items-center gap-2">
-        <Text accessibilityRole="header" className="flex-1 font-sans-extrabold text-[20px] tracking-[-0.4px] text-ink">Quỹ chung</Text>
-        <Badge label={role} tone="neutral" />
-        <Button label="Quản lý" icon={Settings2} size="sm" variant="outline" accessibilityLabel="Quản lý quỹ" onPress={() => manage()} />
-      </View>
+      <FlyIn>
+        <View className="flex-row items-center gap-2">
+          <Text accessibilityRole="header" className="flex-1 font-sans-extrabold text-[20px] tracking-[-0.4px] text-ink">Quỹ chung</Text>
+          <Badge label={role} tone="neutral" />
+          <Button label="Quản lý" icon={Settings2} size="sm" variant="outline" accessibilityLabel="Quản lý quỹ" onPress={() => manage()} />
+        </View>
+      </FlyIn>
 
       {(fund.status !== "OPEN" || ws.archived) && (
         <Callout icon={Lock} tone={fund.status === "CLOSING" ? "warning" : "neutral"}>
@@ -119,78 +130,97 @@ function OpenFund({ ws, fund, trip }: { ws: FundWorkspace; fund: Fund; trip: Tri
       )}
 
       {/* Balance: the money in the fund now, how much of the budget is spent. */}
-      <View className="gap-3 rounded-card border border-border bg-surface p-4">
-        <View className="flex-row items-center gap-2">
-          <View className="h-8 w-8 items-center justify-center rounded-[10px] bg-success-soft">
-            <PiggyBank size={17} color={colors.success} />
-          </View>
-          <Text className="flex-1 font-sans-bold text-[14px] text-ink">Số dư quỹ</Text>
-          {fund.status === "CLOSING" && <Badge label="Đang chốt" tone="warning" />}
-        </View>
-        <Text selectable numberOfLines={1} adjustsFontSizeToFit className="font-sans-extrabold text-[34px] leading-[40px] tracking-[-1px] text-ink" style={{ fontVariant: ["tabular-nums"] }}>
-          {money(fund.current_balance)}
-        </Text>
-        {budget !== undefined && (
-          <View className="gap-1.5">
-            <View className="h-2 overflow-hidden rounded-full bg-surface-sunken">
-              <View style={{ width: `${Math.round(ratio * 100)}%`, backgroundColor: ratio >= 0.9 ? colors.danger : colors.primary }} className="h-2 rounded-full" />
+      <FlyIn>
+        <WaterCard balance={Number(fund.current_balance)} full={waterFull}>
+          {(shown) => (
+          <>
+          <View className="flex-row items-center gap-2">
+            <View className="h-8 w-8 items-center justify-center rounded-[10px] bg-success-soft">
+              <PiggyBank size={17} color={colors.success} />
             </View>
-            <Text className="font-sans text-[12px] text-muted-foreground">
-              {spent === undefined ? "Đang tính thu chi…" : `Đã chi ${money(spent)} / ngân sách ${money(fund.budget_amount)}`}
-            </Text>
+            <Text className="flex-1 font-sans-bold text-[14px] text-ink">Số dư quỹ</Text>
+            {fund.status === "CLOSING" && <Badge label="Đang chốt" tone="warning" />}
           </View>
-        )}
-        {fund.reserved_refund !== "0" && Number(fund.reserved_refund) > 0 && (
-          <Text className="font-sans text-[12px] text-muted-foreground">Khả dụng {money(fund.available_balance)} · giữ chỗ hoàn tiền {money(fund.reserved_refund)}</Text>
-        )}
-        <View className="flex-row gap-2">
-          <Figure label="Đã góp" value={contributed} tone="success" />
-          <Figure label="Đã chi" value={spent} tone="primary" />
-        </View>
-        {records.error && <Button label="Tải lại thu chi" size="sm" variant="outline" onPress={() => void records.reload()} />}
-      </View>
+          <Text selectable numberOfLines={1} adjustsFontSizeToFit className="font-sans-extrabold text-[34px] leading-[40px] tracking-[-1px] text-ink" style={{ fontVariant: ["tabular-nums"] }}>
+            {money(String(shown))}
+          </Text>
+          {budget !== undefined && (
+            <View className="gap-1.5">
+              <View className="h-2 overflow-hidden rounded-full bg-surface-sunken">
+                <View style={{ width: `${Math.round(ratio * 100)}%`, backgroundColor: ratio >= 0.9 ? colors.danger : colors.primary }} className="h-2 rounded-full" />
+              </View>
+              <Text className="font-sans text-[12px] text-muted-foreground">
+                {spent === undefined ? "Đang tính thu chi…" : `Đã chi ${money(spent)} / ngân sách ${money(fund.budget_amount)}`}
+              </Text>
+            </View>
+          )}
+          {fund.reserved_refund !== "0" && Number(fund.reserved_refund) > 0 && (
+            <Text className="font-sans text-[12px] text-muted-foreground">Khả dụng {money(fund.available_balance)} · giữ chỗ hoàn tiền {money(fund.reserved_refund)}</Text>
+          )}
+          <View className="flex-row gap-2">
+            <Figure label="Đã góp" value={contributed} tone="success" />
+            <Figure label="Đã chi" value={spent} tone="primary" />
+          </View>
+          {records.error && <Button label="Tải lại thu chi" size="sm" variant="outline" onPress={() => void records.reload()} />}
+          {!reduceMotion && <Text className="text-center font-sans-medium text-[11px] text-muted-foreground">Vuốt ngang thẻ để nước sóng sánh</Text>}
+          </>
+          )}
+        </WaterCard>
+      </FlyIn>
 
       {/* What needs you: your open contributions, expenses waiting for the Holder. */}
-      <View className="flex-row gap-3">
-        <Kpi
-          icon={HandCoins}
-          tone={myDue > 0n ? "danger" : "success"}
-          title="Bạn cần đóng"
-          value={records.data ? money(myDue.toString()) : "—"}
-          note={myDue > 0n ? `${mine.length} khoản đang chờ` : "Bạn đã góp đủ"}
-          onPress={() => setTab("contributions")}
-        />
-        <Kpi
-          icon={Clock3}
-          tone="warning"
-          title="Chờ duyệt"
-          value={records.data ? money(sum(awaiting.map((item) => item.amount)).toString()) : "—"}
-          note={`${awaiting.length} khoản chi`}
-          onPress={() => setTab("expenses")}
-        />
-      </View>
+      <FlyIn>
+        <View className="flex-row gap-3">
+          <Kpi
+            icon={HandCoins}
+            tone={myDue > 0n ? "danger" : "success"}
+            title="Bạn cần đóng"
+            value={records.data ? money(myDue.toString()) : "—"}
+            note={myDue > 0n ? `${mine.length} khoản đang chờ` : "Bạn đã góp đủ"}
+            onPress={() => setTab("contributions")}
+          />
+          <Kpi
+            icon={Clock3}
+            tone="warning"
+            title="Chờ duyệt"
+            value={records.data ? money(sum(awaiting.map((item) => item.amount)).toString()) : "—"}
+            note={`${awaiting.length} khoản chi`}
+            onPress={() => setTab("expenses")}
+          />
+        </View>
+      </FlyIn>
 
       {fund.status === "OPEN" && (owner || holder) && writable && destinations.data && !confirmed.length && (
-        <Pressable accessibilityRole="button" onPress={() => manage("destinations")} className="active:opacity-80">
-          <Callout icon={Landmark} tone="warning">
-            {destinations.data.length
-              ? "Tài khoản nhận tiền chưa được người giữ quỹ xác nhận, nên chưa tạo được đợt góp. Chạm để mở Tài khoản nhận tiền."
-              : "Quỹ chưa có tài khoản nhận tiền. Chạm để thêm tài khoản, rồi mới tạo được đợt góp."}
-          </Callout>
-        </Pressable>
+        <FlyIn>
+          <Pressable accessibilityRole="button" onPress={() => manage("destinations")} className="active:opacity-80">
+            <Callout icon={Landmark} tone="warning">
+              {destinations.data.length
+                ? "Tài khoản nhận tiền chưa được người giữ quỹ xác nhận, nên chưa tạo được đợt góp. Chạm để mở Tài khoản nhận tiền."
+                : "Quỹ chưa có tài khoản nhận tiền. Chạm để thêm tài khoản, rồi mới tạo được đợt góp."}
+            </Callout>
+          </Pressable>
+        </FlyIn>
       )}
 
       {(writable || createRound) && fund.status === "OPEN" && (
-        <View className="flex-row gap-2.5">
-          {writable && <Button label="Ghi khoản chi" icon={Plus} block={false} className="flex-1" disabled={ws.locked} onPress={addExpense} />}
-          {owner && writable && (
-            <Button label="Tạo đợt góp" icon={HandCoins} variant="outline" block={false} className="flex-1" disabled={ws.locked || !createRound || !confirmed.length || destinations.loading} onPress={createRound} />
-          )}
-        </View>
+        <FlyIn>
+          <View className="flex-row gap-2.5">
+            {writable && <Button label="Ghi khoản chi" icon={Plus} block={false} className="flex-1" disabled={ws.locked} onPress={addExpense} />}
+            {owner && writable && (
+              <Button label="Tạo đợt góp" icon={HandCoins} variant="outline" block={false} className="flex-1" disabled={ws.locked || !createRound || !confirmed.length || destinations.loading} onPress={createRound} />
+            )}
+          </View>
+        </FlyIn>
       )}
 
-      <Segmented label="Mục quỹ" options={TABS} value={tab} onChange={setTab} />
-      <ResourceState loading={records.loading} error={records.error} hasData={!!records.data} onRetry={() => void records.reload()} />
+      <FlyIn>
+        <Segmented label="Mục quỹ" options={TABS} value={tab} onChange={setTab} />
+      </FlyIn>
+      {(!records.data || records.error) && (
+        <FlyIn>
+          <ResourceState loading={records.loading} error={records.error} hasData={!!records.data} onRetry={() => void records.reload()} />
+        </FlyIn>
+      )}
       {records.data && actor && (
         tab === "expenses" ? (
           <ExpenseList
@@ -275,7 +305,7 @@ function FundIntro({ budget, members, canOpen, disabled, onOpen }: { budget?: st
   const share = budget && members && members > 1 ? String(BigInt(budget) / BigInt(members)) : undefined;
   return (
     <View className="items-center gap-4 rounded-card border border-border bg-surface px-5 pb-6 pt-4">
-      <Wolfi pose="happy" size={120} />
+      <EmptyScene name="fund" size={200} />
       <View className="items-center gap-1.5">
         <Text accessibilityRole="header" className="text-center font-sans-extrabold text-[21px] text-ink">Quỹ chung cho cả nhóm</Text>
         <Text className="max-w-[300px] text-center font-sans text-[14px] leading-[21px] text-muted-foreground">
