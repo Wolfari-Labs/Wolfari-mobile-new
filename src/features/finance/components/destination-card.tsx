@@ -2,7 +2,7 @@ import * as Clipboard from "expo-clipboard";
 import { LinearGradient } from "expo-linear-gradient";
 import { Check, Power } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 
 import { CircleAlert, Pencil, QrCode } from "@/shared/ui/brand-lucide";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -10,6 +10,7 @@ import { Button } from "@/shared/ui/button";
 import { Callout } from "@/shared/ui/callout";
 import { Disclosure } from "@/shared/ui/disclosure";
 import { toast } from "@/shared/ui/toast";
+import { Press } from "@/shared/ui/press";
 import { groupAccount } from "../account-format";
 import { bankDisplayName } from "../bank-names";
 import type { Destination } from "../types";
@@ -73,7 +74,7 @@ export function DestinationCard({ row, canConfirm, canManage, disabled, onConfir
             <Text selectable accessibilityLabel={`Số tài khoản ${number}`} className="flex-1 font-sans-bold text-[22px] tracking-[1.5px] text-white" style={{ fontVariant: ["tabular-nums"] }}>
               {groupAccount(number)}
             </Text>
-            <Pressable
+            <Press
               accessibilityRole="button"
               accessibilityLabel={`Sao chép số tài khoản ${number}`}
               hitSlop={8}
@@ -81,10 +82,10 @@ export function DestinationCard({ row, canConfirm, canManage, disabled, onConfir
                 setCopied(true);
                 toast.pill("Đã sao chép số tài khoản");
               })}
-              className="rounded-full bg-white/20 px-3 py-1.5 active:opacity-70"
+              face="rounded-full bg-white/20 px-3 py-1.5"
             >
               <Text className="font-sans-bold text-[12px] text-white">{copied ? "Đã chép ✓" : "Sao chép"}</Text>
-            </Pressable>
+            </Press>
           </View>
         ) : (
           <Text className="font-sans text-[13px] text-white/85">Số tài khoản có trong mã QR của khoản góp của bạn.</Text>

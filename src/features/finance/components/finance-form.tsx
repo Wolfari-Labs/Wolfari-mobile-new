@@ -52,6 +52,8 @@ export function FinanceForm({ spec, busy, onSubmit, onClose }: {
   const [working, setWorking] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [filled, setFilled] = useState<"qr" | "photo">();
+  /** The holder's name is still being read from the picture; the rest of the form is usable. */
+  const [naming, setNaming] = useState(false);
   const [photo, setPhoto] = useState<ImagePicker.ImagePickerAsset>();
   const assetRef = useRef<ImagePicker.ImagePickerAsset | undefined>(undefined);
   const active = useRef(true), lock = useRef(false), uploaded = useRef<string | undefined>(undefined);
@@ -59,31 +61,49 @@ export function FinanceForm({ spec, busy, onSubmit, onClose }: {
   const review = spec.review ?? !!spec.fields?.length;
   // The QR reader sits right above the bank fields it fills.
   const scanAt = spec.scan ? (spec.fields ?? []).findIndex((field) => field.key === "bank_code") : -2;
-  const fillFromQr = useCallback((payment: PaymentQr, fromPhoto = false) => {
+  const fillFromQr = useCallback((payment: PaymentQr) => {
     try {
       const next = spec.scan!.fill(payment);
       setValues((current) => ({ ...current, account_name: "", ...next }));
-      setFilled(fromPhoto ? "photo" : "qr");
+      setFilled("qr");
       setError(undefined);
     } catch (cause) { return errorMessage(cause); }
   }, [spec.scan]);
+  const latest = useRef(values);
+  useEffect(() => { latest.current = values; }, [values]);
+  // Never over a name typed meanwhile, or for an account that was replaced.
+  const fillName = useCallback((name: string, account: string) => {
+    if (latest.current.account_number !== account || latest.current.account_name?.trim()) return;
+    setValues((current) => ({ ...current, account_name: name }));
+    setFilled("photo");
+  }, []);
   const scanBlock = spec.scan && (
-    <View className="gap-1">
-      <QrFill disabled={disabled} onBusy={setScanning} onRead={fillFromQr} />
-      {filled && (
-        <Button
-          label="Nhập tài khoản khác"
-          size="sm"
-          variant="ghost"
-          disabled={disabled || scanning}
-          onPress={() => {
-            setFilled(undefined);
-            setError(undefined);
-            setValues((current) => ({ ...current, bank_code: "", account_number: "", account_name: "" }));
-          }}
-        />
+    <QrFill
+      disabled={disabled}
+      onBusy={setScanning}
+      onRead={fillFromQr}
+      onName={fillName}
+      onNaming={setNaming}
+      result={filled && (
+        <>
+          <InfoCard rows={[
+            { label: "Ngân hàng", value: <BankInline value={values.bank_code ?? ""} /> },
+            { label: "Số tài khoản", value: values.account_number ?? "" },
+          ]} />
+          <Button
+            label="Nhập tài khoản khác"
+            size="sm"
+            variant="ghost"
+            disabled={disabled}
+            onPress={() => {
+              setFilled(undefined);
+              setError(undefined);
+              setValues((current) => ({ ...current, bank_code: "", account_number: "", account_name: "" }));
+            }}
+          />
+        </>
       )}
-    </View>
+    />
   );
   const release = (asset?: ImagePicker.ImagePickerAsset) => {
     if (Platform.OS === "web" && asset?.uri.startsWith("blob:")) URL.revokeObjectURL(asset.uri);
@@ -216,7 +236,7 @@ export function FinanceForm({ spec, busy, onSubmit, onClose }: {
       {error && <Callout icon={CircleAlert} tone="danger" live>{error}</Callout>}
       {!prepared && scanAt < 0 && scanBlock}
       {!prepared &&
-        spec.fields?.map((field, index) => (
+        spec.fields?.map((field, index) => filled && field.key === "account_number" ? null : (
           <View key={field.key} className="gap-3">
             {index === scanAt && scanBlock}
             {field.options ? (
@@ -252,7 +272,7 @@ export function FinanceForm({ spec, busy, onSubmit, onClose }: {
                 })}
               </View>
             ) : field.key === "bank_code" ? (
-              <BankPicker key={filled ? "scanned-bank" : "manual-bank"} fromQr={!!filled} value={values[field.key] ?? ""} onChange={(value) => set(field.key, value)} disabled={disabled || scanning} />
+              filled ? null : <BankPicker value={values[field.key] ?? ""} onChange={(value) => set(field.key, value)} disabled={disabled || scanning} />
             ) : field.mode ? (
               <DateTimeField mode={field.mode} label={field.label} value={values[field.key] ?? ""} onChange={(value) => set(field.key, value)} disabled={disabled} />
             ) : field.money ? (
@@ -270,8 +290,8 @@ export function FinanceForm({ spec, busy, onSubmit, onClose }: {
                   editable={!disabled && !(scanning && ["account_number", "account_name"].includes(field.key))}
                 />
                 {field.key === "account_name" && filled && (!values.account_name || filled === "photo") && (
-                  <Text className="px-1 font-sans text-[12px] text-muted-foreground">
-                    {!values.account_name ? "Chưa đọc được tên. Nhập tên như trong app ngân hàng." : "Tên gợi ý từ chữ trên ảnh, hãy kiểm tra lại."}
+                  <Text accessibilityLiveRegion="polite" className="px-1 font-sans text-[12px] text-muted-foreground">
+                    {!values.account_name && naming ? "Đang đọc tên trên ảnh… Bạn cũng có thể tự nhập." : !values.account_name ? "Chưa đọc được tên. Nhập tên như trong app ngân hàng." : "Tên gợi ý từ chữ trên ảnh, hãy kiểm tra lại."}
                   </Text>
                 )}
               </View>

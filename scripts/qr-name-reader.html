@@ -4,23 +4,31 @@
 <title>Đọc tên trên ảnh VietQR</title>
 <script id="worker-source" type="text/plain">
 /* OCR_CORE */
-self.onmessage = async ({ data: { pixels, width, height } }) => {
+// Starting the engine takes about as long as reading: it begins with the page, before a photo is picked.
+const engine = (async () => {
+  const core = await TesseractCore();
+  // The browser decodes base64 natively; a per-character loop takes seconds on a phone.
+  const model = new Uint8Array(await (await fetch('data:application/octet-stream;base64,/* OCR_MODEL */')).arrayBuffer());
+  core.FS.writeFile('/vie.traineddata', model);
+  const api = new core.TessBaseAPI();
+  if (api.Init('/', 'vie', 1) !== 0) throw Error('init');
+  api.SetPageSegMode(11); // Sparse text, common in banking screenshots.
+  return { core, api };
+})();
+engine.catch(() => {});
+self.onmessage = async ({ data: { id, pixels, width, height } }) => {
+  let text = '';
   try {
-    const core = await TesseractCore();
-    // The browser decodes base64 natively; a per-character loop takes seconds on a phone.
-    const model = new Uint8Array(await (await fetch('data:application/octet-stream;base64,/* OCR_MODEL */')).arrayBuffer());
-    core.FS.writeFile('/vie.traineddata', model);
-    const api = new core.TessBaseAPI();
-    if (api.Init('/', 'vie', 1) !== 0) throw Error('init');
-    api.SetPageSegMode(11); // Sparse text, common in banking screenshots.
+    const { core, api } = await engine;
     const ptr = core._malloc(pixels.byteLength);
-    core.HEAPU8.set(new Uint8Array(pixels), ptr);
-    api.SetImage(ptr, width, height, 4, width * 4);
-    api.SetSourceResolution(200);
-    const text = api.GetUTF8Text();
-    self.postMessage(text.slice(0, 8192));
-  } catch { self.postMessage(''); }
-  self.close(); // Releases this image, heap and model together.
+    try {
+      core.HEAPU8.set(new Uint8Array(pixels), ptr);
+      api.SetImage(ptr, width, height, 4, width * 4);
+      api.SetSourceResolution(200);
+      text = api.GetUTF8Text().slice(0, 8192);
+    } finally { api.Clear(); core._free(ptr); }
+  } catch {}
+  self.postMessage({ id, text });
 };
 </script>
 <script>
@@ -28,45 +36,49 @@ self.onmessage = async ({ data: { pixels, width, height } }) => {
     if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(message));
     else window.parent.postMessage(message, '*');
   }
-  let started = false;
-  // `qr`: [x, y, width, height] of the code in image pixels. Its modules are not text; painting it
-  // white makes recognition several times faster and removes junk lines around the name.
-  window.readQrPhoto = async function (imageUrl, qr) {
-    if (started) return;
-    started = true;
+  const url = URL.createObjectURL(new Blob([document.getElementById('worker-source').textContent], { type: 'text/javascript' }));
+  const worker = new Worker(url);
+  worker.onmessage = e => notify({ type: 'result', id: e.data.id, text: e.data.text });
+  let failed = false, current;
+  worker.onerror = () => { failed = true; notify({ type: 'result', id: current, text: '' }); };
+  // Closing the form drops the page, and with it the photo, heap and model.
+  window.addEventListener('pagehide', () => { worker.terminate(); URL.revokeObjectURL(url); }, { once: true });
+  let image;
+  // `imageUrl`: null reads the previous photo again. `qr`: [x, y, width, height] of the code in
+  // image pixels. Banks print the name next to it, so only that band is read; the code itself is
+  // painted white because its modules are not text. Without `qr` the whole photo is read.
+  window.readQrPhoto = async function (id, imageUrl, qr) {
+    current = id;
     try {
-      const image = new Image();
-      image.src = imageUrl;
-      await image.decode();
+      if (failed) throw Error('worker');
+      if (imageUrl) {
+        const next = new Image();
+        next.src = imageUrl;
+        await next.decode();
+        image = next;
+      }
       // Names on these screens are large; 1400px keeps them sharp at a fraction of the work.
       const scale = Math.min(1, 1400 / Math.max(image.width, image.height));
+      const known = Array.isArray(qr) && qr.length === 4 && qr.every(Number.isFinite);
+      const top = known ? Math.max(0, qr[1] - qr[3]) : 0;
+      const bottom = known ? Math.min(image.height, qr[1] + 2 * qr[3]) : image.height;
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(image.width * scale));
-      canvas.height = Math.max(1, Math.round(image.height * scale));
+      canvas.height = Math.max(1, Math.round((bottom - top) * scale));
       const context = canvas.getContext('2d', { willReadFrequently: true });
       context.fillStyle = 'white';
       context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      if (Array.isArray(qr) && qr.length === 4 && qr.every(Number.isFinite)) {
+      context.drawImage(image, 0, top, image.width, bottom - top, 0, 0, canvas.width, canvas.height);
+      if (known) {
         const pad = 0.04 * Math.max(qr[2], qr[3]);
-        context.fillRect((qr[0] - pad) * scale, (qr[1] - pad) * scale, (qr[2] + 2 * pad) * scale, (qr[3] + 2 * pad) * scale);
+        context.fillRect((qr[0] - pad) * scale, (qr[1] - pad - top) * scale, (qr[2] + 2 * pad) * scale, (qr[3] + 2 * pad) * scale);
       }
       const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-      const url = URL.createObjectURL(new Blob([document.getElementById('worker-source').textContent], { type: 'text/javascript' }));
-      const worker = new Worker(url);
-      function finish(text) {
-        worker.terminate();
-        URL.revokeObjectURL(url);
-        notify({ type: 'result', text });
-      }
-      worker.onmessage = e => finish(e.data);
-      worker.onerror = () => finish('');
-      window.addEventListener('pagehide', () => worker.terminate(), { once: true });
-      worker.postMessage({ pixels: data.buffer, width: canvas.width, height: canvas.height }, [data.buffer]);
-    } catch { notify({ type: 'result', text: '' }); }
+      worker.postMessage({ id, pixels: data.buffer, width: canvas.width, height: canvas.height }, [data.buffer]);
+    } catch { notify({ type: 'result', id, text: '' }); }
   };
   window.addEventListener('message', event => {
-    if (event.source === window.parent && typeof event.data?.image === 'string') window.readQrPhoto(event.data.image, event.data.qr);
+    if (event.source === window.parent && event.data?.type === 'read') window.readQrPhoto(event.data.id, event.data.image, event.data.qr);
   });
   notify({ type: 'ready' });
 </script>

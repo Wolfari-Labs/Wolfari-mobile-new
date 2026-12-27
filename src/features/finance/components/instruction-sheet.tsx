@@ -2,7 +2,7 @@ import * as Clipboard from "expo-clipboard";
 import { openURL } from "expo-linking";
 import { Copy, Landmark } from "lucide-react-native";
 import { useCallback, useState } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 
 import { CircleAlert, QrCode } from "@/shared/ui/brand-lucide";
 import { bankReturnUrl } from "@/features/payments/model/bank-return";
@@ -14,6 +14,7 @@ import { Callout } from "@/shared/ui/callout";
 import { Disclosure } from "@/shared/ui/disclosure";
 import { ResourceState } from "@/shared/ui/resource-state";
 import { Sheet } from "@/shared/ui/sheet";
+import { Press } from "@/shared/ui/press";
 import { bankDisplayName } from "../bank-names";
 import { AUTOFILL_BANK_APPS, bankAppDeeplink, instructionQrImage } from "../extended-model";
 import { money } from "../model";
@@ -52,15 +53,15 @@ export function InstructionSheet({ contributionId, onClose, onPayos }: { contrib
   const apps = row ? AUTOFILL_BANK_APPS.filter((app) => deeplinkFor(row, app.id)) : [];
   const payos = !!(row && onPayos && row.online_payment_providers.includes("PAYOS"));
   const copyButton = (label: string, value: string, done: string) => (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={4}
       onPress={() => void copy(value, done)}
-      className="h-10 w-10 items-center justify-center rounded-full bg-primary-soft active:opacity-70"
+      face="h-10 w-10 items-center justify-center rounded-full bg-primary-soft"
     >
       <Copy size={17} color={colors.primary} />
-    </Pressable>
+    </Press>
   );
   return (
     <Sheet

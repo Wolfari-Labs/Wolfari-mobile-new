@@ -137,7 +137,7 @@ export default function FundToolsScreen() {
 
   return (
     <>
-      <Screen onRefresh={() => void reload()} refreshing={page.loading && !!base}>
+      <Screen onRefresh={reload} refreshing={page.loading && !!base}>
         <TopBar title="Công cụ quỹ" subtitle={trip?.name} />
         <ResourceState loading={resource.loading} error={resource.error} hasData={!!trip} onRetry={() => void resource.reload()} />
         {trip && (
