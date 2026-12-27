@@ -6,6 +6,7 @@ import { CircleAlert, Trash2 } from "@/shared/ui/brand-lucide";
 import { useCommand } from "@/shared/hooks/use-command";
 import { Badge, Button, Callout, Card, Chip, EmptyState, Icon, IconButton, ResourceState, Screen, Segmented, Sheet, Text, TextField, TopBar, toast } from "@/shared/ui";
 import { DressReferenceImage } from "../components/dress-reference-image";
+import { DressVotes } from "../components/dress-votes";
 import { useTrip } from "../hooks/use-trip";
 import { dressCodeForm, dressCodeInput, dressDayLabel, dressScopeLabel, dressScopes, DRESS_LABEL_MAX, type DressCodeForm } from "../model/dress-code";
 import { dressPalette, dressRegion, dressSuggestions, dressSuggestionText, dressWeather, dressWeatherOptions } from "../model/dress-suggestions";
@@ -48,9 +49,11 @@ export default function DressCodeScreen() {
   };
 
   return (
-    <Screen onRefresh={() => void resource.reload()} refreshing={resource.loading && !!data}>
+    <Screen onRefresh={resource.reload} refreshing={resource.loading && !!data}>
       <TopBar title="Dress code" subtitle={trip?.name} right={canEdit ? <IconButton icon={Plus} label="Thêm dress code" variant="primary" onPress={() => openNew()} /> : undefined} />
       <ResourceState loading={resource.loading} error={resource.error} hasData={!!data} onRetry={() => void resource.reload()} />
+
+      {data && <DressVotes api={api} tripId={id} timezone={data.trip.timezone} plan={data.plan} />}
 
       {data && !codes.length && (
         <EmptyState scene="shirt" title="Cả nhóm mặc gì?" body="Thống nhất trang phục cho cả chuyến, từng ngày hay một hoạt động — để ảnh chụp chung thật đẹp.">
