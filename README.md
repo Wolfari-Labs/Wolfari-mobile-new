@@ -37,6 +37,12 @@ GitHub Actions chạy `npm ci`, lint, typecheck, unit/contract test và đóng g
 
 Sau khi CI thành công trên `main`, EAS tạo APK để nhóm cài thử. Mở liên kết EAS trong log của job **Build internal preview** để tải bản cài. Để tạo bản iOS hoặc cả hai nền tảng, chọn **Actions → Mobile CI and preview → Run workflow**, chọn nhánh `main` và nền tảng cần build.
 
+### Build Android
+
+Trong `package.json`, `expo.autolinking.android.buildFromSource` yêu cầu Gradle biên dịch các module `expo-.*` từ mã nguồn đi kèm gói npm. Trên SDK 58, cách này tránh các lần tra cứu `expo.modules.*` trên Maven Central từng trả về HTTP 429 ở bước `:app:mergeReleaseNativeLibs`. Các thư viện Android khác vẫn có thể cần Maven Central.
+
+Build có thể lâu hơn. Khi nâng SDK, có thể thử bỏ cấu hình này và kiểm tra lại bản preview để dùng [module biên dịch sẵn của Expo](https://docs.expo.dev/guides/prebuilt-expo-modules/).
+
 ### Cấu hình preview
 
 1. Trong GitHub **Settings → Environments → preview**, thêm secret `EXPO_TOKEN` có quyền build dự án Expo `tan1cus-team/wolfari-mobile`.
