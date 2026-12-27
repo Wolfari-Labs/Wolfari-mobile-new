@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { isRunningInExpoGo } from "expo";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { AndroidImportance } from "expo-notifications";
@@ -15,9 +16,8 @@ const deviceKey = (userId: string) => `wolfari.push-device.v1:${userId}`;
 
 /** Remote push needs a development/production build; Expo Go and web cannot receive it. */
 export function pushSupported() {
-  // SDK 58 reports both Expo Go and development clients as StoreClient.
-  // expoGoConfig is populated only by Expo Go, so development builds stay enabled.
-  return Platform.OS !== "web" && Constants.expoGoConfig == null;
+  // Not Constants.expoGoConfig: development and release builds fill it in too.
+  return Platform.OS !== "web" && !isRunningInExpoGo();
 }
 
 let handlerReady = false;

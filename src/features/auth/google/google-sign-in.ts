@@ -1,5 +1,5 @@
 import { sha256 } from "@noble/hashes/sha2.js";
-import Constants from "expo-constants";
+import { isRunningInExpoGo } from "expo";
 import { Platform } from "react-native";
 
 import { randomUUID } from "@/shared/operations/operation-id";
@@ -14,9 +14,9 @@ export const googleSignInEnabled = config !== null;
 
 /** Opens Google in the system browser and resolves with what the API needs. */
 export async function requestGoogleCode(): Promise<GoogleInput> {
-  // Expo Go and the web preview cannot receive wolfarimobile:// links. Development builds can, but
-  // SDK 58 reports them as StoreClient too; only Expo Go fills in expoGoConfig.
-  if (!config || Platform.OS === "web" || Constants.expoGoConfig != null) throw new GoogleSignInError("unavailable");
+  // Expo Go and the web preview cannot receive wolfarimobile:// links. Constants cannot tell them
+  // apart: expoGoConfig is filled in for development and release builds too.
+  if (!config || Platform.OS === "web" || isRunningInExpoGo()) throw new GoogleSignInError("unavailable");
   // Loaded on use, so a build from before this native module still opens its sign-in screen.
   const browser = await import("expo-web-browser").catch(() => null);
   if (!browser) throw new GoogleSignInError("unavailable");
