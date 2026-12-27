@@ -1,14 +1,17 @@
 import { router } from "expo-router";
 import { Plus, Sparkles } from "lucide-react-native";
-import { useCallback, useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { CircleAlert, Trash2 } from "@/shared/ui/brand-lucide";
 import { useSession } from "@/features/auth/session/session-provider";
+import { useAccessibilityPreferences } from "@/shared/hooks/use-accessibility-preferences";
 import { useCommand } from "@/shared/hooks/use-command";
 import { useResource } from "@/shared/hooks/use-resource";
-import { Badge, Button, Callout, Checkbox, Chip, DateTimeField, EmptyState, IconButton, ResourceState, Screen, Segmented, Sheet, Text, TextField, TopBar, toast } from "@/shared/ui";
+import { Badge, Button, Callout, Chip, DateTimeField, EmptyState, IconButton, ResourceState, Screen, Segmented, Sheet, Text, TextField, TopBar, toast } from "@/shared/ui";
+import { cn } from "@/shared/ui/cn";
 import { collectPages } from "../api/pagination";
+import { FlyingDot, Fold, FoldBox, PackedCard, PackingCheck, PackingName, RollingNumber, type DotFlight, type ViewRef } from "../components/packing-motion";
 import { useTrip } from "../hooks/use-trip";
 import { memberName } from "../model/member-name";
 import { categoryIcon, categoryOrder, packingForm, packingInput, PACKING_UNITS, quantityLabel, tripCategories, type PackingForm } from "../model/packing";
@@ -16,6 +19,11 @@ import type { Membership, PackingItem } from "../types";
 import { dateLabel } from "../utils";
 
 type Filter = "all" | "todo" | "done" | "mine";
+type Point = { x: number; y: number; width: number; height: number };
+
+const place = (view: ViewRef) => new Promise<Point>((resolve) => view.measureInWindow((x, y, width, height) => resolve({ x, y, width, height })));
+/** How long an item that no longer fits the filter stays, so its tick is seen. */
+const LINGER = 520;
 
 /** Group packing list: who brings what, ticked off together (web-new packing page). */
 export default function PackingScreen() {
@@ -33,130 +41,230 @@ export default function PackingScreen() {
   const canEdit = !!plan?.permissions.can_edit && !resource.loading && !resource.error;
   const canComplete = !!(plan?.permissions.can_complete ?? plan?.permissions.can_edit) && !resource.loading && !resource.error;
   const myMember = members.data?.find((member) => member.user_id === profile?.id);
-  const done = items.filter((item) => item.status === "COMPLETED").length;
+  /** What was tapped but is not saved yet: shown at once, and sent to the server one by one. */
+  const [wanted, setWanted] = useState<Record<string, boolean>>({});
+  const [sending, setSending] = useState(false);
+  const [lingering, setLingering] = useState<Record<string, number>>({});
+  /** Dots on their way to the bar; one without a route is still being measured. */
+  const [flights, setFlights] = useState<(Partial<DotFlight> & { id: number; item: string })[]>([]);
+  const flown = useRef(0);
+  const page = useRef<ViewRef>(null);
+  const bar = useRef<ViewRef>(null);
+  const boxes = useRef(new Map<string, ViewRef>());
+  const { reduceMotion } = useAccessibilityPreferences();
+  const { height: pageHeight } = useWindowDimensions();
+  const packed = (item: PackingItem) => wanted[item.id] ?? item.status === "COMPLETED";
+  const done = items.filter(packed).length;
+  const landed = Math.max(0, done - flights.length);
   const nameOf = (memberId: string | null) => {
     const member = members.data?.find((item) => item.id === memberId);
     return member ? (member.user_id === profile?.id ? "Bạn" : memberName(member)) : undefined;
   };
 
   const groups = useMemo(() => {
-    const shown = items.filter((item) =>
-      filter === "todo" ? item.status === "TODO" : filter === "done" ? item.status === "COMPLETED" : filter === "mine" ? !!myMember && item.assigned_member_id === myMember.id : true,
-    );
     const byCategory = new Map<string, PackingItem[]>();
-    for (const item of shown) {
+    for (const item of items) {
       const key = item.category || "Khác";
       byCategory.set(key, [...(byCategory.get(key) ?? []), item]);
     }
     return [...byCategory.entries()].sort(([a], [b]) => categoryOrder(a, b));
-  }, [items, filter, myMember]);
+  }, [items]);
+  const fits = (item: PackingItem) =>
+    filter === "todo" ? !packed(item) : filter === "done" ? packed(item) : filter === "mine" ? !!myMember && item.assigned_member_id === myMember.id : true;
+  const shown = (item: PackingItem) => !!lingering[item.id] || fits(item);
 
-  async function toggle(item: PackingItem) {
-    if (!plan || !canComplete || command.busy) return;
+  async function send(item: PackingItem) {
+    if (!plan) return;
+    setSending(true);
     const result = await command.run({ id: item.id, status: item.status, version: plan.plan_version }, (key) => api.trips.completePacking(id, item, plan.plan_version, key));
-    if (result) await resource.reload();
-    else toast.error("Tải lại danh sách rồi thử lại nhé.", { title: "Chưa cập nhật được", action: { label: "Tải lại", onPress: () => void resource.reload() } });
+    const fresh = result && (await resource.reload());
+    setSending(false);
+    if (fresh) {
+      // Another tap may have come in while this one was saved.
+      const saved = item.status !== "COMPLETED";
+      setWanted((old) => {
+        if (old[item.id] !== saved) return old;
+        const { [item.id]: _saved, ...rest } = old;
+        return rest;
+      });
+      return;
+    }
+    setWanted({});
+    setFlights([]);
+    if (!result) toast.error("Tải lại danh sách rồi thử lại nhé.", { title: "Chưa cập nhật được", action: { label: "Tải lại", onPress: () => void resource.reload() } });
+  }
+  // Every save needs the plan version the one before it returned, so they go one at a time.
+  const next = items.find((item) => wanted[item.id] !== undefined && wanted[item.id] !== (item.status === "COMPLETED"));
+  const ready = !!next && canComplete && !sending && !command.busy;
+  useEffect(() => {
+    if (ready && next) void send(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one send for each item and state
+  }, [ready, next?.id, next?.status]);
+
+  const land = useCallback((flight: number) => setFlights((old) => old.filter((item) => item.id !== flight)), []);
+  async function fly(itemId: string, count: number) {
+    const box = boxes.current.get(itemId);
+    if (reduceMotion || !box || !bar.current || !page.current) return;
+    const flight = ++flown.current;
+    // The count waits for the dot from the first moment.
+    setFlights((old) => [...old, { id: flight, item: itemId }]);
+    const [root, start, end] = await Promise.all([place(page.current), place(box), place(bar.current)]);
+    // Nothing to fly to while the bar is scrolled out of sight.
+    if (!end.width || end.y < root.y + 24 || end.y > root.y + pageHeight) return land(flight);
+    const route = {
+      id: flight,
+      item: itemId,
+      from: { x: start.x + start.width / 2 - root.x, y: start.y + start.height / 2 - root.y },
+      to: { x: end.x + (end.width * Math.min(1, count / items.length)) - root.x, y: end.y + end.height / 2 - root.y },
+    };
+    setFlights((old) => old.map((item) => (item.id === flight ? route : item)));
+  }
+
+  function toggle(item: PackingItem) {
+    if (!plan || !(canComplete || sending)) return;
+    const to = !packed(item);
+    if (to) void fly(item.id, done + 1);
+    else setFlights((old) => old.filter((flight) => flight.item !== item.id));
+    setWanted((old) => ({ ...old, [item.id]: to }));
+    setLingering((old) => ({ ...old, [item.id]: (old[item.id] ?? 0) + 1 }));
+    setTimeout(
+      () =>
+        setLingering((old) => {
+          const { [item.id]: count = 0, ...rest } = old;
+          return count > 1 ? { ...rest, [item.id]: count - 1 } : rest;
+        }),
+      LINGER,
+    );
   }
 
   const openNew = () => trip && setEditing(packingForm(undefined, trip.timezone));
   const openItem = (item: PackingItem) => trip && setEditing(packingForm(item, trip.timezone));
 
   return (
-    <Screen
-      onRefresh={() => {
-        void resource.reload();
-        void members.reload();
-      }}
-      refreshing={resource.loading && !!data}
-      footer={canEdit && items.length > 0 ? <Button label="Thêm vật dụng" icon={Plus} disabled={!members.data} onPress={openNew} /> : undefined}
-    >
-      <TopBar title="Hành lý" subtitle={trip?.name} right={canEdit ? <IconButton icon={Plus} label="Thêm vật dụng" variant="primary" disabled={!members.data} onPress={openNew} /> : undefined} />
-      <ResourceState loading={resource.loading} error={resource.error} hasData={!!data} onRetry={() => void resource.reload()} />
-      <ResourceState loading={members.loading} error={members.error} hasData={!!members.data} onRetry={() => void members.reload()} />
+    <View ref={page} collapsable={false} className="flex-1">
+      <Screen
+        onRefresh={() => Promise.all([resource.reload(), members.reload()])}
+        refreshing={resource.loading && !!data}
+        footer={canEdit && items.length > 0 ? <Button label="Thêm vật dụng" icon={Plus} disabled={!members.data} onPress={openNew} /> : undefined}
+      >
+        <TopBar title="Hành lý" subtitle={trip?.name} right={canEdit ? <IconButton icon={Plus} label="Thêm vật dụng" variant="primary" disabled={!members.data} onPress={openNew} /> : undefined} />
+        <ResourceState loading={resource.loading} error={resource.error} hasData={!!data} onRetry={() => void resource.reload()} />
+        <ResourceState loading={members.loading} error={members.error} hasData={!!members.data} onRetry={() => void members.reload()} />
 
-      {data && items.length > 0 && (
-        <View accessible accessibilityLabel={`Đã xếp ${done} trên ${items.length} món`} className="gap-2 rounded-card bg-sun-soft p-4">
-          <Text size="xs" weight="extrabold" className="uppercase tracking-[1.3px] text-sun-soft-foreground">
-            Hành lý của nhóm
-          </Text>
-          <Text weight="extrabold" className="text-[26px] tracking-[-0.5px] text-ink">{`${done}/${items.length} món đã xếp`}</Text>
-          <View className="h-2 overflow-hidden rounded-full bg-surface">
-            <View style={{ width: `${(done / items.length) * 100}%` }} className="h-full rounded-full bg-primary" />
-          </View>
-        </View>
-      )}
+        {data && items.length > 0 && (
+          <PackedCard
+            done={done}
+            landed={landed}
+            total={items.length}
+            barRef={(view) => {
+              bar.current = view;
+            }}
+          />
+        )}
 
-      {command.error && (
-        <Callout icon={CircleAlert} tone="danger" live>
-          {command.error}
-        </Callout>
-      )}
+        {command.error && (
+          <Callout icon={CircleAlert} tone="danger" live>
+            {command.error}
+          </Callout>
+        )}
 
-      {data && items.length > 0 && (
-        <Segmented
-          label="Lọc hành lý"
-          options={[
-            { value: "all", label: "Tất cả" },
-            { value: "todo", label: "Chưa xếp" },
-            { value: "done", label: "Đã xếp" },
-            ...(myMember ? [{ value: "mine" as const, label: "Của tôi" }] : []),
-          ]}
-          value={filter}
-          onChange={setFilter}
-        />
-      )}
+        {data && items.length > 0 && (
+          <Segmented
+            glide
+            label="Lọc hành lý"
+            options={[
+              { value: "all", label: "Tất cả" },
+              { value: "todo", label: "Chưa xếp" },
+              { value: "done", label: "Đã xếp" },
+              ...(myMember ? [{ value: "mine" as const, label: "Của tôi" }] : []),
+            ]}
+            value={filter}
+            onChange={setFilter}
+          />
+        )}
 
-      {data && !items.length && (
-        <EmptyState scene="packing" title="Chưa có gì trong vali" body="Thêm từng món, phân công ai mang gì, hoặc lấy gợi ý theo lịch trình và thời tiết.">
-          {canEdit && <Button label="Thêm vật dụng" icon={Plus} disabled={!members.data} onPress={openNew} />}
-          <Button label="Xem gợi ý" icon={Sparkles} variant="secondary" onPress={() => router.push({ pathname: "/trip/[id]/suggestions", params: { id } })} />
-        </EmptyState>
-      )}
+        {data && !items.length && (
+          <EmptyState scene="packing" title="Chưa có gì trong vali" body="Thêm từng món, phân công ai mang gì, hoặc lấy gợi ý theo lịch trình và thời tiết.">
+            {canEdit && <Button label="Thêm vật dụng" icon={Plus} disabled={!members.data} onPress={openNew} />}
+            <Button label="Xem gợi ý" icon={Sparkles} variant="secondary" onPress={() => router.push({ pathname: "/trip/[id]/suggestions", params: { id } })} />
+          </EmptyState>
+        )}
 
-      {groups.map(([category, rows]) => (
-        <View key={category} className="gap-2">
-          <Text size="xs" weight="extrabold" tone="muted" className="px-1 uppercase tracking-[1.3px]">
-            {`${categoryIcon(category)}  ${category} · ${rows.filter((row) => row.status === "COMPLETED").length}/${rows.length}`}
-          </Text>
-          <View className="overflow-hidden rounded-xl border border-border bg-surface">
-            {rows.map((item, index) => {
-              const checked = item.status === "COMPLETED";
-              const owner = nameOf(item.assigned_member_id);
+        {groups.length > 0 && (
+          // The room between two groups belongs to the fold of the lower one.
+          <View className="-mt-4">
+            {groups.map(([category, rows]) => {
+              const first = rows.find(shown);
+              const count = rows.filter(packed).length;
               return (
-                <View key={item.id} className={index > 0 ? "border-t border-border" : undefined}>
-                  <View className="min-h-[60px] flex-row items-center gap-3 px-4 py-2.5">
-                    <Checkbox checked={checked} label={`${checked ? "Bỏ đánh dấu" : "Đánh dấu đã xếp"} ${item.name}`} onChange={() => void toggle(item)} round />
-                    <Pressable accessibilityRole="button" accessibilityLabel={`Sửa ${item.name}`} disabled={!canEdit} onPress={() => openItem(item)} className="flex-1 gap-0.5 active:opacity-70">
-                      <Text weight="semibold" className={checked ? "text-muted-foreground line-through" : "text-ink"} numberOfLines={2}>
-                        {item.name}
-                      </Text>
-                      <Text size="sm" tone="muted" numberOfLines={1}>
-                        {[quantityLabel(item.quantity, item.unit), item.due_at && trip ? `hạn ${dateLabel(item.due_at, trip.timezone)}` : undefined, item.note].filter(Boolean).join(" · ")}
-                      </Text>
-                    </Pressable>
-                    {owner && <Badge label={owner} tone={owner === "Bạn" ? "primary" : "neutral"} />}
-                  </View>
+                <View key={category}>
+                  <Fold open={!!first}>
+                    <View accessible accessibilityLabel={`${category}, đã xếp ${count} trên ${rows.length}`} className="flex-row items-center px-1 pb-2 pt-4">
+                      <Text size="xs" weight="extrabold" tone="muted" className="leading-[16px] uppercase tracking-[1.3px]">{`${categoryIcon(category)}  ${category} · `}</Text>
+                      <RollingNumber value={count} height={16}>
+                        {(value) => (
+                          <Text size="xs" weight="extrabold" tone="muted" className="leading-[16px] tracking-[1.3px]">
+                            {value}
+                          </Text>
+                        )}
+                      </RollingNumber>
+                      <Text size="xs" weight="extrabold" tone="muted" className="leading-[16px] tracking-[1.3px]">{`/${rows.length}`}</Text>
+                    </View>
+                  </Fold>
+                  <FoldBox open={!!first}>
+                    {rows.map((item) => {
+                      const checked = packed(item);
+                      const owner = nameOf(item.assigned_member_id);
+                      return (
+                        <Fold key={item.id} open={shown(item)}>
+                          <View className={cn("min-h-[61px] flex-row items-center gap-3 border-t px-4 py-2.5", (first ?? rows[0]) !== item ? "border-border" : "border-transparent")}>
+                            <PackingCheck
+                              checked={checked}
+                              label={`${checked ? "Bỏ đánh dấu" : "Đánh dấu đã xếp"} ${item.name}`}
+                              boxRef={(view) => {
+                                if (view) boxes.current.set(item.id, view);
+                                else boxes.current.delete(item.id);
+                              }}
+                              onPress={() => toggle(item)}
+                            />
+                            <Pressable accessibilityRole="button" accessibilityLabel={`Sửa ${item.name}`} disabled={!canEdit} onPress={() => openItem(item)} className="flex-1 gap-0.5 active:opacity-70">
+                              <PackingName name={item.name} packed={checked} />
+                              <Text size="sm" tone="muted" numberOfLines={1}>
+                                {[quantityLabel(item.quantity, item.unit), item.due_at && trip ? `hạn ${dateLabel(item.due_at, trip.timezone)}` : undefined, item.note].filter(Boolean).join(" · ")}
+                              </Text>
+                            </Pressable>
+                            {owner && <Badge label={owner} tone={owner === "Bạn" ? "primary" : "neutral"} />}
+                          </View>
+                        </Fold>
+                      );
+                    })}
+                  </FoldBox>
                 </View>
               );
             })}
           </View>
-        </View>
-      ))}
+        )}
 
-      {data && items.length > 0 && !groups.length && <Text tone="muted" className="text-center">Không có món nào khớp bộ lọc.</Text>}
+        {data && items.length > 0 && !items.some(shown) && <Text tone="muted" className="text-center">Không có món nào khớp bộ lọc.</Text>}
 
-      {editing && data && members.data && (
-        <PackingSheet
-          key={editing.id ?? "new"}
-          initial={editing}
-          members={members.data.filter((member) => !member.left_at)}
-          selfUserId={profile?.id}
-          categories={tripCategories(items)}
-          onClose={() => setEditing(undefined)}
-          resource={resource}
-        />
-      )}
-    </Screen>
+        {editing && data && members.data && (
+          <PackingSheet
+            key={editing.id ?? "new"}
+            initial={editing}
+            members={members.data.filter((member) => !member.left_at)}
+            selfUserId={profile?.id}
+            categories={tripCategories(items)}
+            onClose={() => setEditing(undefined)}
+            resource={resource}
+          />
+        )}
+      </Screen>
+      <View pointerEvents="none" aria-hidden style={StyleSheet.absoluteFill}>
+        {flights.map(({ id: flight, from, to }) => from && to && (
+          <FlyingDot key={flight} id={flight} from={from} to={to} onLand={land} />
+        ))}
+      </View>
+    </View>
   );
 }
 
