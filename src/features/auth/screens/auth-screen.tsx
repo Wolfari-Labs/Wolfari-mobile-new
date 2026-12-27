@@ -5,6 +5,7 @@ import Animated, { LayoutAnimationConfig } from "react-native-reanimated";
 
 import { CircleAlert, CircleCheck, Lock, Mail, Ticket, UserRound } from "@/shared/ui/brand-lucide";
 import { pendingInvitation } from "@/features/trips/pending-invitation";
+import { ApiError } from "@/shared/api/api-client";
 import { useAccessibilityPreferences } from "@/shared/hooks/use-accessibility-preferences";
 import { BrushTitle, Button, Callout, CheckRow, Display, EmptyScene, Hand, LinkText, Screen, Text, TextField } from "@/shared/ui";
 import { authApi } from "../api/auth.api";
@@ -118,7 +119,13 @@ export function AuthScreen({ start }: { start: Mode }) {
         else router.replace(home());
       }
     } catch (cause) {
-      if (mounted.current) setError(authErrorMessage(cause));
+      if (!mounted.current) return;
+      if (!joining && cause instanceof ApiError && cause.status === 403 && cause.code === "EMAIL_VERIFICATION_REQUIRED") {
+        setPassword("");
+        router.replace({ pathname: "/verify-email", params: { email: email.trim().toLowerCase() } });
+      } else {
+        setError(authErrorMessage(cause));
+      }
     } finally {
       submitting.current = false;
       if (mounted.current) setBusy(null);
