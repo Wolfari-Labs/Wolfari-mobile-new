@@ -46,15 +46,12 @@ export const statusLabel: Record<string, string> = {
   EXPIRED: 'Hết hạn',
   STOPPED: 'Đã dừng',
 };
-// Plain QR SVG as Finance renders it: one background rect and one path, nothing else.
-const QR_SVG =
-  /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 \d+ \d+" shape-rendering="crispEdges" role="img" aria-label="[A-Za-z0-9 ]*"><rect width="\d+" height="\d+" fill="#ffffff"\/><path d="(?:M\d+ \d+h\d+v1h-\d+z)+" fill="#000000"\/><\/svg>$/;
 /**
- * Data URI of the server-rendered VietQR. Published only when the NAPAS payload (checked by the same
- * reader the scanner uses, CRC included) carries exactly this instruction's bank, account, amount and
- * transfer content, and the SVG is the plain shape Finance produces.
+ * What the app draws as the VietQR. Given only when the NAPAS payload (checked by the same reader the
+ * scanner uses, CRC included) carries exactly this instruction's bank, account, amount and transfer
+ * content.
  */
-export function instructionQrImage(instruction: PaymentInstruction): string {
+export function instructionQrPayload(instruction: PaymentInstruction): string {
   const parsed = parsePaymentQr(instruction.qr_payload);
   if (
     instruction.environment !== 'LIVE' ||
@@ -62,12 +59,10 @@ export function instructionQrImage(instruction: PaymentInstruction): string {
     parsed.payment.bankBin !== instruction.bank_bin ||
     parsed.payment.account !== instruction.account_number ||
     parsed.payment.amount !== instruction.amount ||
-    parsed.payment.note !== instruction.reference ||
-    instruction.qr_svg.length > 65536 ||
-    !QR_SVG.test(instruction.qr_svg)
+    parsed.payment.note !== instruction.reference
   )
     throw Error('Mã QR không khớp hướng dẫn chuyển khoản.');
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(instruction.qr_svg)}`;
+  return instruction.qr_payload;
 }
 /**
  * Bank apps that a VietQR deeplink opens with account, amount and note pre-filled
