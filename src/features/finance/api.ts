@@ -71,6 +71,9 @@ export function decodeCollection<K extends keyof FinanceCollections>(
     fail();
   if (['contributions', 'expenses', 'refunds', 'transactions'].includes(kind))
     validateMoney(row.amount);
+  if (row.available_actions !== undefined &&
+      (!Array.isArray(row.available_actions) || !row.available_actions.every(code => typeof code === 'string')))
+    fail();
   if (kind === 'contribution-requests') {
     if (!Array.isArray(row.contributions)) fail();
     (row.contributions as unknown[]).forEach((c) => decodeCollection(c, 'contributions', fundId));
@@ -141,7 +144,7 @@ export const financeCommands = {
     command("Tạo yêu cầu đóng góp", `/funds/${id(fund.id)}/contribution-requests`, { ...input, ...versions(fund) }),
   updateContributionRequest: (fund: Fund, row: Versioned, input: { title?: string; note?: string; due_at?: string }) =>
     command("Sửa đợt đóng góp", `/funds/${id(fund.id)}/contribution-requests/${id(row.id)}`, { ...input, ...versions(fund, row) }, "PATCH"),
-  contribution: (fund: Fund, row: Versioned, action: "amount" | "report-transfer" | "confirm-received" | "reject-transfer" | "waive" | "cancel" | "reverse", input: { amount?: string; reason?: string; evidence_object_key?: string } = {}) =>
+  contribution: (fund: Fund, row: Versioned, action: "amount" | "reissue" | "report-transfer" | "confirm-received" | "reject-transfer" | "waive" | "cancel" | "reverse", input: { amount?: string; reason?: string; evidence_object_key?: string; previous_holder_transfer_confirmed?: true } = {}) =>
     command("Cập nhật đóng góp", `/contributions/${id(row.id)}${action === "amount" ? "" : `/${action}`}`, { ...input, ...versions(fund, row) }, action === "amount" ? "PATCH" : "POST"),
   expense: (fund: Fund, input: ExpenseInput, row?: Versioned) => command(row ? "Sửa khoản chi" : "Tạo khoản chi", row ? `/expenses/${id(row.id)}` : `/funds/${id(fund.id)}/expenses`, { ...input, ...versions(fund, row) }, row ? "PATCH" : "POST"),
   expenseAction: (fund: Fund, row: Versioned, action: "delete" | "submit" | "withdraw" | "confirm" | "reject" | "reverse", input: { reason?: string; paid_at?: string; payment_method?: string } = {}) =>

@@ -36,14 +36,58 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - name: Read the bank directory from the reviewed Gateway revision
+        uses: actions/checkout@v7
+        with:
+          repository: Wolfari-Labs/Wolfari-backend
+          ref: 85ccce7f26b9559aea2ae524e80489ce6a869458
+          path: .cache/backend-contracts
+          sparse-checkout: packages/common/src/vietqr-banks.ts
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - run: npm test
+        env:
+          WOLFARI_BACKEND_DIR: .cache/backend-contracts
       - name: Bundle Android, iOS and web
         run: npm run export:all
+      - name: Check exported app at phone size
+        run: |
+          npx playwright-core install --only-shell chromium
+          npm run test:ui:ci
+      - name: Validate Android native configuration
+        run: npx expo prebuild --platform android --no-install
+
+  preview-config:
+    name: Check EAS preview availability
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    environment: preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.config.outputs.ready }}
+    steps:
+      - id: config
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [[ -n "${EXPO_TOKEN//[[:space:]]/}" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            message="EAS preview unavailable. Add EXPO_TOKEN to the preview environment. No installable build was created."
+            echo "$message" >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+              echo "::error::$message"
+              exit 1
+            fi
+            echo "::warning::$message"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
 
   preview:
     name: Build internal preview
-    needs: verify
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: preview-config
+    if: needs.preview-config.outputs.ready == 'true'
     environment: preview
     runs-on: ubuntu-latest
     timeout-minutes: 120

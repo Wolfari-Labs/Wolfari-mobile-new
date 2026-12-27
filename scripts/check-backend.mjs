@@ -98,6 +98,10 @@ async function main() {
         method: "POST",
         body: { refresh_token: refreshToken },
       }),
+    logout: (accessToken, session_id) =>
+      client.request("/auth/logout", {
+        method: "POST", accessToken, body: { session_id },
+      }),
   };
   const session = createAuthSession(dependencies);
   const email = process.env.WOLFARI_TEST_EMAIL.trim().toLowerCase();
@@ -146,10 +150,10 @@ async function main() {
     await checkTrips(authenticated);
   }
 
-  await restored.clearLocalSession();
+  await restored.signOut();
   assert.equal(savedRefreshToken, null);
   assert.equal(restored.getSnapshot().status, "guest");
-  pass("Local sign-out (does not revoke the server session)");
+  pass("Gateway sign-out and local token removal");
   console.log(
     "Native HTTP/session checks passed. Verify SecureStore, Expo Go Wi-Fi networking and rendering on the phone separately.",
   );

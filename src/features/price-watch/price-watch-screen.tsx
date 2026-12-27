@@ -11,7 +11,7 @@ import { useResource } from "@/shared/hooks/use-resource";
 import { Button, Callout, Chip, DateTimeField, EmptyState, IconButton, ResourceState, Screen, Segmented, Sheet, Text, TextField, TopBar } from "@/shared/ui";
 import { Disclosure } from "@/shared/ui/disclosure";
 import { MoneyField } from "@/shared/ui/money-field";
-import { moneyLabel, statusLabel } from "@/features/finance/extended-model";
+import { money, moneyLabel, statusLabel } from "@/features/finance/extended-model";
 import { historyTimeLabel } from "@/features/finance/history-labels";
 import { useFinanceCommand } from "@/features/finance/use-finance-command";
 import { calendarLabel, dateKey } from "@/features/trips/utils";
@@ -86,22 +86,11 @@ function WatchWorkspace({ id, userId }: { id: string; userId: string }) {
   async function saveThreshold() {
     if (!selected || !editable) return;
     setError(undefined);
-    const q = selected.normalized_query;
     try {
-      const input = watchInput(
-        localWatchValues({
-          origin: q.origin,
-          destination: q.destination,
-          ...watchFormDates(selected),
-          journey_type: q.journey_type,
-          adults: String(q.passengers.adults),
-          children: String(q.passengers.children),
-          infants: String(q.passengers.infants),
-          cabin_class: q.cabin_class ?? "",
-          threshold_price: threshold,
-        }),
-      );
-      const result = await command.send({ label: "Lưu ngưỡng giá", method: "PATCH", path: `/price-watches/${selected.id}`, body: { ...input, provider: q.provider, expected_version: selected.version } });
+      const result = await command.send({
+        label: "Lưu ngưỡng giá", method: "PATCH", path: `/price-watches/${selected.id}`,
+        body: { threshold_price: money(threshold), expected_version: selected.version },
+      });
       if (result && "formError" in result) throw result.formError;
     } catch (cause) {
       setError(errorMessage(cause, "Không lưu được ngưỡng giá."));
@@ -162,7 +151,7 @@ function WatchWorkspace({ id, userId }: { id: string; userId: string }) {
                 setSelectedId(w.id);
                 setError(undefined);
               }}
-              label={`${route(w)} · ${calendarLabel(dateKey(w.normalized_query.departure_at, WATCH_TIMEZONE)).slice(0, 5)}${w.status === "ACTIVE" ? "" : ` · ${statusLabel[w.status]}`}`}
+              label={`${route(w)} · ${calendarLabel(dateKey(w.normalized_query.departure_at, w.normalized_query.departure_timezone ?? WATCH_TIMEZONE)).slice(0, 5)}${w.status === "ACTIVE" ? "" : ` · ${statusLabel[w.status]}`}`}
             />
           ))}
         </ScrollView>
@@ -232,10 +221,11 @@ function WatchWorkspace({ id, userId }: { id: string; userId: string }) {
         <WatchSheet
           watch={editing.watch}
           caps={formCapabilities(caps, editing.watch)}
+          airports={caps.airports}
           busy={command.busy}
           onClose={() => setEditing(undefined)}
           onSubmit={async (values, limits) => {
-            const input = watchInput(localWatchValues(values));
+            const input = watchInput(localWatchValues(values, values.departure_timezone));
             if (limits) checkCapabilities(input, limits);
             const w = editing.watch;
             const result = await command.send({
@@ -281,12 +271,14 @@ function WatchWorkspace({ id, userId }: { id: string; userId: string }) {
 function WatchSheet({
   watch,
   caps,
+  airports,
   busy,
   onClose,
   onSubmit,
 }: {
   watch?: Watch;
   caps: PriceWatchCapabilities | null;
+  airports?: PriceWatchCapabilities["airports"];
   busy: boolean;
   onClose: () => void;
   onSubmit: (values: Record<string, string>, caps: PriceWatchCapabilities | null) => Promise<void>;
@@ -313,12 +305,15 @@ function WatchSheet({
     setValues((old) => ({ ...old, [key]: value }));
     setError(undefined);
   };
+  const zone = airports?.find((airport) => airport.code === values.origin.trim().toUpperCase())?.timezone
+    ?? (q?.origin === values.origin ? q?.departure_timezone : undefined)
+    ?? WATCH_TIMEZONE;
   const limit = caps && capabilityLimitLabel(caps);
   const fixed = (key: "adults" | "children" | "infants") => !!caps && caps.passengers[key].min === caps.passengers[key].max;
 
   async function submit() {
     try {
-      await onSubmit(values, caps);
+      await onSubmit({ ...values, departure_timezone: zone }, caps);
     } catch (cause) {
       setError(errorMessage(cause, "Kiểm tra lại thông tin chuyến bay."));
     }
@@ -329,7 +324,7 @@ function WatchSheet({
       open
       onClose={() => !busy && onClose()}
       title={watch ? "Sửa theo dõi giá" : "Tạo theo dõi giá"}
-      description={`Ngày giờ bay theo giờ Việt Nam.${limit ? ` Nguồn giá hiện chỉ theo dõi ${limit}.` : ""}`}
+      description={`Giờ khởi hành theo ${zone === WATCH_TIMEZONE ? "giờ Việt Nam" : zone}.${limit ? ` Nguồn giá hiện chỉ theo dõi ${limit}.` : ""}`}
       footer={<Button label={watch ? "Lưu thay đổi" : "Bắt đầu theo dõi"} icon={ArrowRight} loading={busy} onPress={() => void submit()} />}
     >
       {error && (

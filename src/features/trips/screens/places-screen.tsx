@@ -19,7 +19,7 @@ import { ArrivalProvider, Button, Callout, EmptyState, Eyebrow, FlyIn, Heading, 
 import { cn } from "@/shared/ui/cn";
 import { PlaceCard } from "../components/place-card";
 import { usePlaceSelection } from "../components/place-selection";
-import { TripMap, type MapPoint, type MapRoute } from "../components/trip-map";
+import { mapAvailable, TripMap, type MapPoint, type MapRoute } from "../components/trip-map";
 import { sectionOrder, switchTripSection, TRIP_BAR_SPACE, TripTabBar } from "../components/trip-navigation";
 import { handTrip, useTrip } from "../hooks/use-trip";
 import { activityMinutes, nextSlot } from "../model/auto-schedule";
@@ -79,7 +79,9 @@ export default function PlacesScreen() {
   const editable = !!plan?.permissions.can_edit;
   const canWrite = editable && !resource.loading && !resource.error && !command.busy;
   const { height } = useWindowDimensions();
-  const mapHeight = Math.max(360, Math.min(540, height * 0.54));
+  const [tilesUnavailable, setTilesUnavailable] = useState(false);
+  const showMap = mapAvailable && !tilesUnavailable;
+  const mapHeight = showMap ? Math.max(360, Math.min(540, height * 0.54)) : insets.top + 246;
   const { scrollY } = arrival;
   const follow = useAnimatedScrollHandler((event) => {
     scrollY.set(event.contentOffset.y);
@@ -451,16 +453,29 @@ export default function PlacesScreen() {
   const page = (
     <>
       <View style={{ height: mapHeight }} className="bg-primary-soft">
-        <TripMap
-          points={points}
-          selectedId={selected}
-          onSelect={setSelected}
-          route={activeRoute?.line}
-          mapType={mapType}
-          fitKey={`${tab}:${routeDay}:${fitKey}`}
-          onUserMove={tab === "explore" ? setMoved : undefined}
-          height={mapHeight}
-        />
+        {showMap ? (
+          <TripMap
+            points={points}
+            selectedId={selected}
+            onSelect={setSelected}
+            route={activeRoute?.line}
+            mapType={mapType}
+            fitKey={`${tab}:${routeDay}:${fitKey}`}
+            onUserMove={tab === "explore" ? setMoved : undefined}
+            onTilesUnavailable={() => {
+              setMoved(undefined);
+              setTilesUnavailable(true);
+            }}
+            height={mapHeight}
+          />
+        ) : (
+          <View className="flex-1 items-center justify-end gap-2 px-5 pb-8">
+            <Text accessibilityLiveRegion="polite" className="text-center font-sans text-sm text-ink">
+              Không tải được bản đồ. Bạn vẫn có thể tìm và lưu địa điểm từ danh sách.
+            </Text>
+            <Button label="Tải lại bản đồ" size="sm" variant="secondary" block={false} onPress={() => setTilesUnavailable(false)} />
+          </View>
+        )}
         <View pointerEvents="box-none" style={{ position: "absolute", top: insets.top + 10, left: 16, right: 16, gap: 8, zIndex: 500 }}>
           <View className="flex-row items-center gap-2">
             <Pressable accessibilityRole="button" accessibilityLabel="Quay lại" onPress={back} style={shadowCard} className="h-12 w-12 items-center justify-center rounded-full border border-border bg-surface">
@@ -516,24 +531,26 @@ export default function PlacesScreen() {
             ))}
           </ScrollView>
         </View>
-        <View pointerEvents="box-none" style={{ position: "absolute", bottom: 34, left: 16, right: Platform.OS === "web" ? 58 : 16, zIndex: 500 }} className="flex-row items-end justify-between">
-          <View className="flex-row gap-1.5">
-            <MapChip label="Số" a11y="Bản đồ số" selected={mapType === "standard"} onPress={() => setMapType("standard")} />
-            <MapChip label="Giấy" a11y="Bản đồ giấy" selected={mapType === "paper"} onPress={() => setMapType("paper")} />
+        {showMap && (
+          <View pointerEvents="box-none" style={{ position: "absolute", bottom: 34, left: 16, right: Platform.OS === "web" ? 58 : 16, zIndex: 500 }} className="flex-row items-end justify-between">
+            <View className="flex-row gap-1.5">
+              <MapChip label="Số" a11y="Bản đồ số" selected={mapType === "standard"} onPress={() => setMapType("standard")} />
+              <MapChip label="Giấy" a11y="Bản đồ giấy" selected={mapType === "paper"} onPress={() => setMapType("paper")} />
+            </View>
+            {!!points.length && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Hiện toàn bộ điểm trên bản đồ"
+                onPress={() => setFitKey((value) => value + 1)}
+                style={shadowCard}
+                className="h-11 w-11 items-center justify-center rounded-full border border-border bg-surface"
+              >
+                <LocateFixed size={20} color={colors.ink} />
+              </Pressable>
+            )}
           </View>
-          {!!points.length && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Hiện toàn bộ điểm trên bản đồ"
-              onPress={() => setFitKey((value) => value + 1)}
-              style={shadowCard}
-              className="h-11 w-11 items-center justify-center rounded-full border border-border bg-surface"
-            >
-              <LocateFixed size={20} color={colors.ink} />
-            </Pressable>
-          )}
-        </View>
-        {marked && !searching && (
+        )}
+        {showMap && marked && !searching && (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Chi tiết ${marked.place.name}`}
@@ -547,7 +564,7 @@ export default function PlacesScreen() {
             <Text className="font-sans-bold text-[13px] text-primary">Xem ›</Text>
           </Pressable>
         )}
-        {tab === "explore" && moved && (
+        {showMap && tab === "explore" && moved && (
           <Pressable
             accessibilityRole="button"
             onPress={() => void runSearch({ bbox: regionBbox(moved), category: group, limit: 150 })}
@@ -557,7 +574,7 @@ export default function PlacesScreen() {
             <Text className="font-sans-bold text-[13px] text-primary">Tìm trong khu vực này</Text>
           </Pressable>
         )}
-        {searching && (
+        {showMap && searching && (
           <View pointerEvents="none" style={{ position: "absolute", top: insets.top + 118, alignSelf: "center", zIndex: 501 }} className="flex-row items-center gap-2 rounded-full bg-ink/80 px-3 py-1.5">
             <ActivityIndicator size="small" color="#fff" />
             <Text className="font-sans-bold text-[12px] text-white">Đang tìm…</Text>

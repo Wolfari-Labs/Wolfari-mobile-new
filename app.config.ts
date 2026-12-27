@@ -5,8 +5,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: config.name ?? "Wolfari-mobile",
   slug: config.slug ?? "wolfari-mobile",
+  plugins: [
+    ...(config.plugins ?? []),
+    "expo-image",
+    "expo-status-bar",
+  ],
   android: {
     ...config.android,
-    ...(process.env.GOOGLE_SERVICES_JSON ? { googleServicesFile: process.env.GOOGLE_SERVICES_JSON } : {}),
+    ...(process.env.GOOGLE_SERVICES_JSON
+      ? { googleServicesFile: process.env.GOOGLE_SERVICES_JSON }
+      : {}),
   },
 });

@@ -65,7 +65,7 @@ export const warningLabel = (code: string) => warningText[code];
 
 /** Rows that would only duplicate what the group already has start unticked. */
 export function initialSelection(recommendation: Recommendation) {
-  return new Set(recommendation.items.filter((item) => !item.warnings.includes("ALREADY_IN_PLAN")).map((item) => item.id));
+  return new Set(recommendation.items.filter((item) => item.kind === "PACKING" && !item.warnings.includes("ALREADY_IN_PLAN")).map((item) => item.id));
 }
 
 export function itemTitle(item: RecommendationItem) {

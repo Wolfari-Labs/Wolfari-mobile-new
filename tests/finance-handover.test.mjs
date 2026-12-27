@@ -8,6 +8,17 @@ const fund = { id: 'f1', holder_user_id: 'holder', finance_version: 7 };
 const refund = (member, extra = {}) => ({ id: 'r1', member_user_id: member, status: 'HOLDER_REPORTED', version: 3, nonreceipt_confirmed_at: null, reversal_requested_at: null, reversal_consented_at: null, ...extra });
 const actor = (userId, owner = false) => ({ userId, owner, writable: true, holder: userId === 'holder' });
 
+test('after handover the Gateway selects the confirmer, including an explicit null or no actions', () => {
+  const ctx = { holderUserId: 'new', ownerUserId: 'owner', activeMemberCount: 3 };
+  const row = refund('old', { payer_user_id: 'old', next_confirmer_user_id: 'owner', available_actions: [] });
+  assert.equal(refundConfirmer(row, ctx), 'owner');
+  assert.deepEqual(refundActions(row, actor('old'), ctx), []);
+  assert.deepEqual(refundActions({ ...row, available_actions: ['CONFIRM_RECEIVED'] }, actor('owner', true), ctx), ['confirm-received']);
+  assert.equal(refundConfirmer({ ...row, next_confirmer_user_id: null }, ctx), null);
+  assert.equal(refundConfirmer(refund('new', { payer_user_id: 'old' }), ctx), 'new');
+  assert.equal(refundConfirmer(refund('old', { payer_user_id: 'old' }), ctx), 'owner');
+});
+
 test('refund confirmer follows the independent verification rule (FR-FN07)', () => {
   const ctx = { holderUserId: 'holder', ownerUserId: 'owner', activeMemberCount: 3 };
   assert.equal(refundConfirmer(refund('member'), ctx), 'member');

@@ -36,16 +36,19 @@ test("ledger drift with a zero cached balance still reads as an unbalanced fund"
   assert.equal(item.title, "Sổ quỹ chưa cân");
 });
 
-test("price watch form takes Vietnam time and sends the matching UTC instant and day", () => {
+test("price watch form takes Vietnam time and keeps the local departure day across UTC midnight", () => {
   const values = {
     origin: "sgn", destination: "dad", departure_date: "02/01/2030", departure_time: "06:30",
     journey_type: "ROUND_TRIP", return_date: "05/01/2030", adults: "1", children: "0", infants: "0",
     cabin_class: "ECONOMY", threshold_price: "2000000",
   };
   const input = watchInput(localWatchValues(values), 0);
-  // 06:30 in Vietnam is 23:30 UTC the previous day; the API requires the UTC calendar day.
   assert.equal(input.departure_at, "2030-01-01T23:30:00Z");
-  assert.equal(input.departure_date, "2030-01-01");
+  assert.equal(input.departure_date, "2030-01-02");
+  assert.equal(input.departure_timezone, "Asia/Ho_Chi_Minh");
+  const tokyo = watchInput(localWatchValues({ ...values, origin: "NRT" }, "Asia/Tokyo"), 0);
+  assert.equal(tokyo.departure_at, "2030-01-01T21:30:00Z");
+  assert.equal(watchFormDates({ normalized_query: tokyo }).departure_time, "06:30");
   assert.equal(input.return_date, "2030-01-05");
   assert.throws(() => localWatchValues({ ...values, departure_date: "31/02/2030" }));
   assert.throws(() => localWatchValues({ ...values, return_date: "" }));

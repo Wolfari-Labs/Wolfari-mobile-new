@@ -30,7 +30,7 @@ export function fromPoi(place: PoiPlace): PlaceItem {
   const image = place.hero_image;
   const uri = image ? poiImageUrl(image.thumbnail_url, getApiBaseUrl()) : undefined;
   return {
-    ...(uri && image?.attribution && image.source_url ? { photo: { uri, fullUri: poiImageUrl(image.url, getApiBaseUrl()), attribution: image.attribution, sourceUrl: image.source_url } } : {}),
+    ...(uri && image?.attribution && image.source_url ? { photo: { uri, fullUri: poiImageUrl(image.url, getApiBaseUrl()), attribution: image.attribution.replace(/^Ảnh:\s*/i, ""), sourceUrl: image.source_url } } : {}),
     id: "poi:" + place.id,
     name: place.name,
     address: place.address ?? place.province_name ?? "",

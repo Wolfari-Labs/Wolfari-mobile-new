@@ -1,4 +1,18 @@
-import { paymentReturnPage } from '../api.ts';
+/** Base64url of an ASCII app link, for the Gateway page the wallet returns the browser to. */
+export function paymentReturnPage(apiBaseUrl: string, appLink: string) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const bytes = [...appLink].map(char => {
+    const code = char.charCodeAt(0);
+    if (code > 0x7e || code < 0x20) throw new Error('App link must be ASCII');
+    return code;
+  });
+  let token = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const [a, b = 0, c = 0] = bytes.slice(i, i + 3), n = (a << 16) | (b << 8) | c;
+    token += alphabet[(n >> 18) & 63] + alphabet[(n >> 12) & 63] + (i + 1 < bytes.length ? alphabet[(n >> 6) & 63] : '') + (i + 2 < bytes.length ? alphabet[n & 63] : '');
+  }
+  return `${apiBaseUrl.replace(/\/+$/, '')}/qr-payments/payment-return/${token}`;
+}
 
 /**
  * The `url` a bank app opens after a successful VietQR deeplink transfer (dl.vietqr.io/pay).

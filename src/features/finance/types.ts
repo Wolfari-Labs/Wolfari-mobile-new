@@ -18,7 +18,11 @@ export type Destination = {
   active: boolean; is_default: boolean; version: number; confirmed_by_holder_at: string | null;
   bank_code?: string; account_number?: string; account_name?: string; momo_phone?: string;
 };
-export type Contribution = {
+/** Absent on legacy responses. An empty array explicitly disallows every action. */
+type ViewerActions = { available_actions?: string[] };
+export type Contribution = ViewerActions & {
+  instruction_valid?: boolean;
+  previous_holder_confirmation_required?: boolean;
   id: string; request_id: string; fund_id: string; member_user_id: string; amount: Money;
   status: "PENDING" | "TRANSFER_REPORTED" | "CONFIRMED" | "WAIVED" | "CANCELLED" | "REVERSED";
   self_contribution: boolean; version: number; finance_version: number;
@@ -33,7 +37,7 @@ export type ContributionRequest = {
   version: number; finance_version: number; created_by_user_id: string; created_at: string;
   due_at: string | null; note: string | null; contributions: Contribution[];
 };
-export type Expense = {
+export type Expense = ViewerActions & {
   id: string; fund_id: string; title: string; amount: Money; description: string | null;
   category: string | null; status: "DRAFT" | "SUBMITTED" | "CONFIRMED" | "REJECTED" | "REVERSED";
   created_by_user_id: string; receipt_available: boolean; submitted_at: string | null;
@@ -45,7 +49,10 @@ export type ExpenseInput = {
   title: string; amount: Money; description?: string | null; category?: string | null;
   receipt_object_key?: string | null; paid_at?: string | null; payment_method?: string | null;
 };
-export type Refund = {
+export type Refund = ViewerActions & {
+  payer_user_id?: string | null;
+  next_confirmer_user_id?: string | null;
+  verifier_required?: boolean;
   id: string; fund_id: string; member_user_id: string; amount: Money; reason: string;
   status: "PENDING" | "HOLDER_REPORTED" | "CONFIRMED" | "CANCELLED" | "REVERSED";
   holder_reported_at: string | null; confirmed_at: string | null; nonreceipt_confirmed_at: string | null;

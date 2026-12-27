@@ -12,7 +12,7 @@ const stages = [
   { name: "Typecheck", script: "typecheck" },
   { name: "Unit and contract tests", script: "test" },
   { name: "Android, iOS and Web bundles", script: "export:all" },
-  { name: "11 UI fixture suites", script: "test:ui:ci" },
+  { name: "Mobile web UI fixtures", script: "test:ui:ci" },
 ].map((stage) => ({ ...stage, status: "skipped" }));
 const startedAt = new Date().toISOString();
 const reportDir = path.join(root, ".cache/app-tests");
@@ -24,7 +24,7 @@ const env = {
   CI: "1",
   EXPO_NO_TELEMETRY: "1",
   EXPO_PUBLIC_API_URL: "https://ci.invalid/api/v1",
-  EXPO_PUBLIC_PAYMENT_SANDBOX: "true",
+  EXPO_PUBLIC_PAYMENT_SANDBOX: "false",
   WOLFARI_EXPORT_DIR: path.join(root, "dist"),
 };
 let activeChild;

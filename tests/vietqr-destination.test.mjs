@@ -21,8 +21,16 @@ test("bank directory resolves code or BIN like the backend, failing closed", () 
 
 test("mobile bank directory mirrors the sibling backend list when available", async (t) => {
   let source;
-  try { source = await readFile(new URL("../../backend/packages/common/src/vietqr-banks.ts", import.meta.url), "utf8"); }
-  catch { t.skip("backend checkout not present"); return; }
+  const pinned = process.env.WOLFARI_BACKEND_DIR;
+  for (const directory of pinned ? [pinned] : ["../Wolfari-backend", "../backend"]) {
+    try {
+      source = await readFile(new URL(`../${directory}/packages/common/src/vietqr-banks.ts`, import.meta.url), "utf8");
+      break;
+    } catch (error) {
+      if (pinned || error.code !== "ENOENT") throw error;
+    }
+  }
+  if (source === undefined) return t.skip("backend checkout not present");
   const backend = [...source.matchAll(/\{\s*code:\s*'([^']+)',\s*bin:\s*'(\d+)',[\s\S]*?transfer_supported:\s*(true|false),[\s\S]*?\}/g)].filter(([, , , supported]) => supported === "true").map(([, code, bin]) => ({ code, bin }));
   const byCode = (a, b) => a.code.localeCompare(b.code);
   assert.deepEqual([...VIETQR_BANKS].sort(byCode), backend.sort(byCode));

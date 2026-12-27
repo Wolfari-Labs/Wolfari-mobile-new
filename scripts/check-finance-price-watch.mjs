@@ -5,8 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { createApiClient } from '../src/shared/api/api-client.ts';
 import { createFinanceApi } from '../src/features/finance/api.ts';
-import { createPriceWatchApi } from '../src/features/price-watch/api.ts';
-const base = process.env.WOLFARI_API_URL ?? 'http://127.0.0.1:13000/api/v1';
+import { checkCapabilities, createPriceWatchApi, watchInput } from '../src/features/price-watch/api.ts';
+const base = process.env.WOLFARI_API_URL ?? 'http://127.0.0.1:3000/api/v1';
 assert.equal(
   process.env.WOLFARI_MOBILE_ACCEPTANCE,
   '1',
@@ -220,56 +220,47 @@ assert.equal(fund.reserved_refund, '0');
 console.log(
   'PASS live mobile API: expense submit/confirm/reversal, outside-fund note/delete, refund reserve/report/receive.',
 );
-const input = {
-  provider: 'MOCK_FLIGHT',
-  origin: 'SGN',
-  destination: 'DAD',
-  departure_date: start.toISOString().slice(0, 10),
-  departure_at: start.toISOString(),
-  return_date: null,
-  journey_type: 'ONE_WAY',
-  passengers: { adults: 1, children: 0, infants: 0 },
-  cabin_class: 'ECONOMY',
-  currency: 'VND',
-  threshold_price: '2000000',
-};
-let watch = await write(member, `/trips/${trip.id}/price-watches`, input);
-const second = await write(owner, `/trips/${trip.id}/price-watches`, {
-  ...input,
-  threshold_price: '3000000',
+const source = await member.watch.capabilities();
+assert.ok(source.available, 'The configured local price source is unavailable.');
+const input = watchInput({
+  origin: 'SGN', destination: 'DAD',
+  departure_date: start.toISOString().slice(0, 10), departure_time: '06:30',
+  departure_timezone: 'Asia/Ho_Chi_Minh',
+  journey_type: 'ONE_WAY', adults: '1', children: '0', infants: '0',
+  cabin_class: 'ECONOMY', threshold_price: '2000000',
 });
-assert.equal(watch.query_group_id, second.query_group_id);
-assert.notEqual(watch.threshold_price, second.threshold_price);
-await assert.rejects(
-  write(holder, `/price-watches/${watch.id}/pause`, { expected_version: watch.version }),
-  (e) => [403, 404].includes(e.status),
-);
-watch = await write(
-  member,
-  `/price-watches/${watch.id}`,
-  { threshold_price: '1800000', expected_version: watch.version },
-  'PATCH',
-);
-await assert.rejects(
-  write(member, `/price-watches/${watch.id}/pause`, { expected_version: watch.version - 1 }),
-  (e) => e.status === 409,
-);
-watch = await write(member, `/price-watches/${watch.id}/pause`, {
-  expected_version: watch.version,
-});
-watch = await write(member, `/price-watches/${watch.id}/resume`, {
-  expected_version: watch.version,
-});
-const observations = await member.watch.observations(watch.id);
-assert.equal(typeof observations.stale, 'boolean');
-watch = await write(
-  member,
-  `/price-watches/${watch.id}`,
-  { expected_version: watch.version },
-  'DELETE',
-);
-assert.equal(watch.status, 'STOPPED');
-assert.ok((await member.watch.list(trip.id)).items.some((w) => w.id === watch.id));
+checkCapabilities(input, source);
+const watchPath = `/trips/${trip.id}/price-watches`;
+const stop = (actor, row) => write(actor, `/price-watches/${row.id}`, { expected_version: row.version }, 'DELETE');
+let watch = await write(member, watchPath, input);
+try {
+  assert.equal(watch.normalized_query.provider, source.provider);
+  assert.equal(watch.normalized_query.departure_date, input.departure_date);
+  const second = await write(owner, watchPath, { ...input, threshold_price: '3000000' });
+  try {
+    assert.equal(watch.query_group_id, second.query_group_id);
+    assert.notEqual(watch.threshold_price, second.threshold_price);
+  } finally {
+    assert.equal((await stop(owner, second)).status, 'STOPPED');
+  }
+  await assert.rejects(
+    write(holder, `/price-watches/${watch.id}/pause`, { expected_version: watch.version }),
+    (e) => [403, 404].includes(e.status),
+  );
+  watch = await write(member, `/price-watches/${watch.id}`,
+    { threshold_price: '1800000', expected_version: watch.version }, 'PATCH');
+  await assert.rejects(
+    write(member, `/price-watches/${watch.id}/pause`, { expected_version: watch.version - 1 }),
+    (e) => e.status === 409,
+  );
+  watch = await write(member, `/price-watches/${watch.id}/pause`, { expected_version: watch.version });
+  watch = await write(member, `/price-watches/${watch.id}/resume`, { expected_version: watch.version });
+  const observations = await member.watch.observations(watch.id);
+  assert.equal(typeof observations.stale, 'boolean');
+} finally {
+  assert.equal((await stop(member, watch)).status, 'STOPPED');
+}
+assert.ok((await member.watch.list(trip.id)).items.some((w) => w.id === watch.id && w.status === 'STOPPED'));
 console.log(
   'PASS live mobile API: query grouping, separate thresholds, owner isolation, stale version, edit/pause/resume/canonical DELETE and observation metadata.',
 );

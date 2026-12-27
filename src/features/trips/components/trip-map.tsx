@@ -10,6 +10,9 @@ import { MAP_TONES, ROUTE_COLORS, type TripMapProps } from "./trip-map.types";
 
 export type { MapPoint, MapRoute } from "./trip-map.types";
 
+// MapLibre runs without a Google Maps key on both native platforms.
+export const mapAvailable = true;
+
 /** The page's address. OpenStreetMap's tiles, the fallback, are refused to pages that have none. */
 const PAGE_URL = "https://wolfari.thepiece.io.vn/";
 

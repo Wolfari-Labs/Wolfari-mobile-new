@@ -1,9 +1,13 @@
-import type { Activity, DressCode, DressCodeInput } from "../types";
+import type { Activity, DressCode, DressCodeInput, DressProposal } from "../types";
 
-/** Server dress codes (FR-PL03, API051–053): form state, validation and grouping. */
+/** Simple garment drafts only. Complex proposals must keep every option, pairing and attachment. */
 export type DressScope = DressCode["scope_type"];
 export type DressCodeForm = {
   id?: string;
+  version?: number;
+  optionId?: string;
+  garment: string;
+  mode: "RECOMMENDED" | "REQUIRED";
   label: string;
   scope: DressScope;
   date: string;
@@ -19,15 +23,30 @@ export const dressScopes: { value: DressScope; label: string }[] = [
   { value: "ACTIVITY", label: "Hoạt động" },
 ];
 
-export function dressCodeForm(code: DressCode | undefined, days: string[], activities: Pick<Activity, "id">[]): DressCodeForm {
+export function simpleGarment(proposal: DressProposal) {
+  const [question] = proposal.questions;
+  if (proposal.scope_type === "SESSION" || proposal.selection_mode !== "ALL" ||
+      proposal.questions.length !== 1 || question.attribute !== "GARMENT" || question.options.length !== 1) return;
+  const [option] = question.options;
+  if (option.outfit_id || option.combination_id || option.media_ids?.length || option.description ||
+      option.value.accepted_variants?.length || !option.value.name || option.value.name !== option.label ||
+      !["REQUIRED", "RECOMMENDED"].includes(option.value.mode)) return;
+  return option;
+}
+
+export function dressCodeForm(code: DressProposal | undefined, days: string[], activities: Pick<Activity, "id">[]): DressCodeForm {
+  const option = code && simpleGarment(code);
+  if (code && (!option || code.content_locked || code.status !== "DRAFT"))
+    throw Error("Không thể sửa đề xuất này trong biểu mẫu đơn giản.");
   return {
-    id: code?.id,
-    label: code?.label ?? "",
-    scope: code?.scope_type ?? "TRIP",
-    // Pre-fill the other scopes so switching scope always lands on a valid choice.
+    ...(code && { id: code.id, version: code.version, optionId: option?.id }),
+    label: code?.title ?? "",
+    garment: option?.label ?? "",
+    mode: option?.value.mode === "REQUIRED" ? "REQUIRED" : "RECOMMENDED",
+    scope: code?.scope_type === "SESSION" ? "TRIP" : code?.scope_type ?? "TRIP",
     date: code?.plan_date ?? days[0] ?? "",
-    activity: code?.activity_id ?? activities[0]?.id ?? "",
-    description: code?.description ?? "",
+    activity: code?.target_id ?? activities[0]?.id ?? "",
+    description: code?.instruction ?? "",
   };
 }
 
@@ -43,15 +62,21 @@ export function dressCodeInput(
   if (form.scope === "DAY" && !context.days.includes(form.date)) return { error: "Chọn một ngày trong chuyến đi." };
   if (form.scope === "ACTIVITY" && !context.activities.some(item => item.id === form.activity))
     return { error: "Chọn một hoạt động hiện có; thêm hoạt động trước nếu danh sách trống." };
+  const garment = form.garment.trim();
+  if (!garment || [...garment].length > 100) return { error: "Nhập trang phục từ 1 đến 100 ký tự." };
+  if (form.id && (!form.version || !form.optionId)) return { error: "Tải lại bản nháp trước khi sửa." };
   return {
     input: {
-      scope_type: form.scope,
-      // Exactly one scope: the references of the other scopes are cleared explicitly.
-      plan_date: form.scope === "DAY" ? form.date : null,
-      activity_id: form.scope === "ACTIVITY" ? form.activity : null,
-      label,
-      description: description || null,
-      expected_plan_version: context.planVersion,
+      schema_version: 2, scope_type: form.scope, selection_mode: "ALL", activity_ids: [],
+      ...(form.scope === "DAY" && { plan_date: form.date }),
+      ...(form.scope === "ACTIVITY" && { target_id: form.activity }),
+      title: label, instruction: description || null, expected_plan_version: context.planVersion,
+      ...(form.id && { expected_version: form.version }),
+      required_attributes: ["GARMENT"],
+      questions: [{ attribute: "GARMENT", options: [{
+        ...(form.optionId && { id: form.optionId }), label: garment,
+        value: { mode: form.mode, name: garment, accepted_variants: [] },
+      }] }],
     },
   };
 }
