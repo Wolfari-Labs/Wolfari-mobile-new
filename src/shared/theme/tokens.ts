@@ -115,9 +115,6 @@ export const fonts = {
 
 export type FontWeight = keyof Omit<typeof fonts, "display" | "hand">;
 
-/** Marker yellow behind a highlighted word in decorated titles (same in both themes: it sits on ink text). */
-export const highlighter = "#f9dc7a";
-
 /** shadow-card from the web, expressed for React Native. */
 export const shadowCard = {
   shadowColor: "#1f1b14",

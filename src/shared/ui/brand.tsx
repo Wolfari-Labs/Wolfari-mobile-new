@@ -9,8 +9,7 @@ import {
 } from "react-native";
 
 import { useTheme } from "@/shared/theme/theme-provider";
-import { highlighter, light } from "@/shared/theme/tokens";
-import { cn } from "./cn";
+import { light } from "@/shared/theme/tokens";
 
 /**
  * Decoration kept on purpose ("giữ chút trang trí"): onboarding, auth, empty and success states
@@ -111,15 +110,6 @@ export function Hand({
   );
 }
 
-/** Marker highlight on a word inside a Display/Heading line. */
-export function Mark({ children }: { children: ReactNode }) {
-  return (
-    <Text
-      style={{ backgroundColor: highlighter, color: light.ink }}
-    >{` ${children} `}</Text>
-  );
-}
-
 /** Strip of masking tape on top of a paper card. */
 export function Tape({ tint = "sun" }: { tint?: "sun" | "teal" }) {
   return (
@@ -193,39 +183,6 @@ export function Polaroid({
       >
         {caption}
       </Text>
-    </View>
-  );
-}
-
-/** Progress pills for the onboarding steps. */
-export function StepDots({
-  index,
-  count,
-  className,
-}: {
-  index: number;
-  count: number;
-  className?: string;
-}) {
-  return (
-    <View
-      accessible
-      accessibilityLabel={`Bước ${index + 1} trên ${count}`}
-      className={cn("flex-1 flex-row items-center gap-2", className)}
-    >
-      {Array.from({ length: count }, (_, i) => (
-        <View
-          key={i}
-          className={cn(
-            "h-[5px] flex-1 rounded-full",
-            i === index
-              ? "bg-primary"
-              : i < index
-                ? "bg-ink"
-                : "bg-surface-sunken",
-          )}
-        />
-      ))}
     </View>
   );
 }
