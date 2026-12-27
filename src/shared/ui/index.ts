@@ -3,6 +3,7 @@ export * from "./avatar";
 export * from "./badge";
 export * from "./brand";
 export * from "./brand-icon";
+export { BrushTitle, Reveal } from "./brush";
 export * from "./button";
 export * from "./callout";
 export * from "./card";

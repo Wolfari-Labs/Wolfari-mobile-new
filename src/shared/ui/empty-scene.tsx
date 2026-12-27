@@ -81,6 +81,14 @@ function MovingLayer({ layer, xml, width, height }: { layer: SceneLayer & { moti
   );
 }
 
+/** One drawing of a scene as a whole SVG. `gap` is the colour the art sits on; `id` names its clip circle. */
+export function sceneSheet(body: string, { gap, scheme, id }: { gap: string; scheme: "light" | "dark"; id: string }) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SCENE_WIDTH} ${SCENE_HEIGHT}"><defs><clipPath id="{id}"><circle cx="0" cy="0" r="${SCENE_CLIP.r}"/></clipPath></defs>${body}</svg>`
+    .replaceAll("{gap}", gap)
+    .replaceAll("{sky}", scheme === "dark" ? "#15323a" : "#eff9fb")
+    .replaceAll("{id}", id);
+}
+
 /**
  * Empty-state art drawn from the logo, the same scenes as web-new. Decorative: the title next to it
  * carries the meaning. `on` is the colour the art sits on. Still with reduced motion or off screen.
@@ -90,11 +98,7 @@ export function EmptyScene({ name, size = 168, on = "surface", style }: { name: 
   const active = useMotionActive();
   const id = `scene${useId().replace(/\W/g, "")}`;
   const height = Math.round((size * SCENE_HEIGHT) / SCENE_WIDTH);
-  const sheet = (body: string, key: string) =>
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SCENE_WIDTH} ${SCENE_HEIGHT}"><defs><clipPath id="{id}"><circle cx="0" cy="0" r="${SCENE_CLIP.r}"/></clipPath></defs>${body}</svg>`
-      .replaceAll("{gap}", colors[on])
-      .replaceAll("{sky}", scheme === "dark" ? "#15323a" : "#eff9fb")
-      .replaceAll("{id}", `${id}${key}`);
+  const sheet = (body: string, key: string) => sceneSheet(body, { gap: colors[on], scheme, id: `${id}${key}` });
   const layers = sceneLayers(name);
   return (
     <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[{ width: size, height }, style]}>

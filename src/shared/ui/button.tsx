@@ -1,9 +1,10 @@
 import type { LucideIcon } from "lucide-react-native";
-import { ActivityIndicator, Pressable, Text, View, type PressableProps } from "react-native";
+import { ActivityIndicator, Text, View, type PressableProps } from "react-native";
 
 import { useTheme } from "@/shared/theme/theme-provider";
 import type { Palette } from "@/shared/theme/tokens";
 import { cn } from "./cn";
+import { Press } from "./press";
 
 type Variant = "primary" | "secondary" | "outline" | "ghost" | "danger" | "dangerSoft" | "link";
 type Size = "sm" | "md" | "lg";
@@ -53,27 +54,20 @@ export function Button({
   const fg = colors[LABEL[variant]];
   const off = disabled || loading;
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!off, busy: loading }}
       disabled={off}
       {...rest}
-      className={cn(
-        "flex-row items-center justify-center gap-2 rounded-full border",
-        BOX[variant],
-        HEIGHT[size],
-        block ? "self-stretch" : "self-start",
-        off && "opacity-50",
-        "active:opacity-80",
-        className,
-      )}
+      className={cn(block ? "self-stretch" : "self-start", off && "opacity-50", className)}
+      face={cn("flex-row items-center justify-center gap-2 rounded-full border", BOX[variant], HEIGHT[size])}
     >
       {loading ? <ActivityIndicator size="small" color={fg} /> : Glyph ? <Glyph size={size === "sm" ? 16 : 18} color={fg} strokeWidth={2.2} /> : null}
       <Text style={{ color: fg }} className={cn("font-sans-semibold", FONT[size], variant === "link" && "underline")}>
         {label}
       </Text>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -87,21 +81,18 @@ export function IconButton({ icon: Glyph, label, variant = "outline", size = 44,
 }) {
   const { colors } = useTheme();
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={size < 44 ? (44 - size) / 2 : 0}
       {...rest}
       style={{ width: size, height: size }}
-      className={cn(
-        "items-center justify-center rounded-full active:opacity-70",
-        variant === "outline" && "border border-border bg-surface",
-        variant === "primary" && "bg-primary",
-        className,
-      )}
+      className={className}
+      faceStyle={{ width: size, height: size }}
+      face={cn("items-center justify-center rounded-full", variant === "outline" && "border border-border bg-surface", variant === "primary" && "bg-primary")}
     >
       <Glyph size={Math.round(size * 0.44)} color={variant === "primary" ? colors.primaryForeground : colors.ink} strokeWidth={2} />
-    </Pressable>
+    </Press>
   );
 }
 

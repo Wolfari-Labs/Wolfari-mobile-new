@@ -16,6 +16,24 @@ const ARCS = [
 ];
 const TRACK = 180;
 
+let uncovered = false;
+const waiting = new Set<() => void>();
+
+/** Runs `play` once the splash starts to fade, so the entrance of the first page is not played behind it. */
+export function whenUncovered(play: () => void) {
+  if (uncovered) play();
+  else waiting.add(play);
+  return () => {
+    waiting.delete(play);
+  };
+}
+
+function uncover() {
+  uncovered = true;
+  waiting.forEach((play) => play());
+  waiting.clear();
+}
+
 /**
  * Animated brand splash played once over the app right after the native splash hides: the compass
  * ring turns in, the mark pops, the wordmark rises and a plane crosses the loading track. Fades out
@@ -34,7 +52,10 @@ export function BrandSplash() {
   useEffect(() => {
     if (reduceMotion) {
       [...arcs, mark, word].forEach((value) => value.setValue(1));
-      const timer = setTimeout(() => setDone(true), 400);
+      const timer = setTimeout(() => {
+        uncover();
+        setDone(true);
+      }, 400);
       return () => clearTimeout(timer);
     }
     const native = { useNativeDriver: true };
@@ -47,8 +68,10 @@ export function BrandSplash() {
         Animated.timing(word, { toValue: 1, duration: 360, delay: 150, easing: Easing.out(Easing.cubic), ...native }),
       ]),
       Animated.delay(520),
-      Animated.timing(fade, { toValue: 0, duration: 260, ...native }),
-    ]).start(() => setDone(true));
+    ]).start(() => {
+      uncover();
+      Animated.timing(fade, { toValue: 0, duration: 260, ...native }).start(() => setDone(true));
+    });
   }, [arcs, fade, mark, plane, reduceMotion, spin, word]);
 
   if (done) return null;

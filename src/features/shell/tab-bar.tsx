@@ -1,12 +1,13 @@
 import { router, type Tabs } from "expo-router";
 import { Bell as BellLine, Briefcase, House as HouseLine, Plus, UserRound as UserLine } from "lucide-react-native";
 import { useRef, type ComponentProps, type ComponentRef } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useTheme } from "@/shared/theme/theme-provider";
 import { ThemeReveal } from "@/shared/theme/theme-reveal";
 import { Bell, House, Trips, UserRound } from "@/shared/ui/brand-lucide";
+import { Press } from "@/shared/ui/press";
 import { usePageOpener } from "./page-opener";
 import { PlaneTabs, useKeyboardVisible, type PlaneTab } from "./plane-tabs";
 
@@ -44,18 +45,18 @@ function Bar({ state, navigateToTab }: TabBarProps) {
   return (
     <View pointerEvents="box-none" className="flex-row items-center gap-2.5">
       <PlaneTabs tabs={tabs} index={selected} onSelect={(index) => navigateToTab(tabs[index].key)} />
-      <Pressable
+      <Press
         accessibilityRole="button"
         accessibilityLabel="Tạo chuyến đi"
         ref={plus}
         onPress={() =>
           plus.current?.measureInWindow((x, y, width, height) => openFromPlus({ x: x + width / 2, y: y + height / 2 }, () => router.push("/create-trip")))
         }
-        style={{ shadowColor: colors.primary, shadowOpacity: 0.45, shadowRadius: 14, shadowOffset: { width: 0, height: 10 }, elevation: 8 }}
-        className="h-[62px] w-[62px] items-center justify-center rounded-full bg-primary active:opacity-85"
+        faceStyle={{ shadowColor: colors.primary, shadowOpacity: 0.45, shadowRadius: 14, shadowOffset: { width: 0, height: 10 }, elevation: 8 }}
+        face="h-[62px] w-[62px] items-center justify-center rounded-full bg-primary"
       >
         <Plus size={28} color={colors.primaryForeground} strokeWidth={2.6} />
-      </Pressable>
+      </Press>
     </View>
   );
 }
