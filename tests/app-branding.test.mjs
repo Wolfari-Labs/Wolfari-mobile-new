@@ -13,21 +13,19 @@ const splash = expo.plugins.find((plugin) => Array.isArray(plugin) && plugin[0] 
 test("mobile branding uses Wolfari instead of Expo template assets", () => {
   assert.equal(expo.icon, "./assets/images/wolfari-app-icon.png");
   assert.equal(expo.ios.icon, expo.icon);
-  assert.equal(expo.android.icon ?? expo.icon, expo.icon);
-  assert.equal(expo.android.adaptiveIcon.foregroundImage, "./assets/images/wolfari-adaptive-foreground.png");
-  assert.equal(expo.android.adaptiveIcon.backgroundColor, "#E6F7F6");
-  assert.equal(expo.android.adaptiveIcon.backgroundImage, undefined);
-  assert.equal(expo.android.adaptiveIcon.monochromeImage, "./assets/images/wolfari-adaptive-monochrome.png");
+  assert.equal(expo.android.icon, "./assets/images/wolfari-launcher-icon.png");
+  // An adaptive icon always has a background layer (black when it is transparent).
+  assert.equal(expo.android.adaptiveIcon, undefined);
   assert.equal(splash.image, "./assets/images/wolfari-splash-icon.png");
   assert.equal(splash.imageWidth, 152);
   assert.equal(splash.resizeMode, "contain");
-  assert.equal(splash.backgroundColor, expo.android.adaptiveIcon.backgroundColor);
+  assert.equal(splash.backgroundColor, "#E6F7F6");
   assert.deepEqual(splash.dark, { backgroundColor: splash.backgroundColor, image: splash.image });
 });
 
-test("Android notification and themed launcher icons have a transparent white stencil", async () => {
+test("Android notification icon has a transparent white stencil", async () => {
   const notifications = expo.plugins.find(plugin => Array.isArray(plugin) && plugin[0] === "expo-notifications")[1];
-  for (const [asset, size] of [[notifications.icon, 96], [expo.android.adaptiveIcon.monochromeImage, 1024]]) {
+  for (const [asset, size] of [[notifications.icon, 96]]) {
     const icon = await getPngInfo(join(root, asset));
     assert.equal(icon.width, size);
     assert.equal(icon.height, size);
@@ -53,22 +51,20 @@ test("the iOS app icon is a 1024px square with no alpha channel", async () => {
   }
 });
 
-test("the complete Android foreground stays inside the adaptive-icon safe circle", async () => {
-  const icon = await getPngInfo(join(root, expo.android.adaptiveIcon.foregroundImage));
+test("the Android launcher icon is the whole logo on a transparent canvas", async () => {
+  const icon = await getPngInfo(join(root, expo.android.icon));
   assert.equal(icon.width, 1024);
   assert.equal(icon.height, 1024);
-  const center = icon.width / 2;
-  const safeRadius = icon.width * 33 / 108;
-  let visiblePixels = 0;
+  let visible = 0;
   for (let y = 0; y < icon.height; y++) {
     for (let x = 0; x < icon.width; x++) {
       if (icon.data[(y * icon.width + x) * 4 + 3] === 0) continue;
-      visiblePixels++;
-      assert.ok(Math.hypot(x + 0.5 - center, y + 0.5 - center) <= safeRadius,
-        `Visible pixel (${x}, ${y}) would be clipped by the safe-circle mask`);
+      visible++;
+      assert.ok(x > 0 && y > 0 && x < icon.width - 1 && y < icon.height - 1, `Logo is cut at (${x}, ${y})`);
     }
   }
-  assert.ok(visiblePixels > 100000, "Foreground must contain the logo, not an empty canvas");
+  assert.ok(visible > 100000, "Icon must contain the logo, not an empty canvas");
+  assert.ok(visible < icon.width * icon.height * 0.75, "Icon must not have a background");
 });
 
 test("splash mascot keeps alpha and fits Android's 192dp safe circle", async () => {

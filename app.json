@@ -15,11 +15,7 @@
       }
     },
     "android": {
-      "adaptiveIcon": {
-        "backgroundColor": "#E6F7F6",
-        "foregroundImage": "./assets/images/wolfari-adaptive-foreground.png",
-        "monochromeImage": "./assets/images/wolfari-adaptive-monochrome.png"
-      },
+      "icon": "./assets/images/wolfari-launcher-icon.png",
       "predictiveBackGestureEnabled": false,
       "package": "com.tanthanh_67.Wolfarimobile"
     },
