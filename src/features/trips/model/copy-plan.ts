@@ -59,7 +59,7 @@ export const tripLength = (trip: Trip) => tripDays(trip).length;
 
 export type CopyApi = Pick<
   ReturnType<typeof createTripsApi>,
-  "plan" | "place" | "saveLocation" | "saveLocationToken" | "reorderLocations" | "saveActivity" | "saveDressCode" | "savePackingBatch"
+  "plan" | "place" | "saveLocation" | "saveLocationToken" | "reorderLocations" | "saveActivity" | "copyPlanDressCode" | "savePackingBatch"
 >;
 const PACKING_BATCH = 50;
 const degrees = (value: string | null) => (value?.trim() ? Number(value).toFixed(6) : null);
@@ -101,7 +101,7 @@ export async function copyPlan(
   if (!current.permissions.can_edit) throw Error("Bạn chưa có quyền sửa kế hoạch của chuyến mới.");
   let version = current.plan_version;
   const versionAfter = async (row: { plan_version?: number }) => row.plan_version ?? (await api.plan(tripId)).plan_version;
-  const can = (key: "locations_write" | "dress_codes_write" | "packing_write") => current.capabilities?.[key] !== false;
+  const can = (key: "locations_write" | "packing_write") => current.capabilities?.[key] !== false;
 
   const placeIds = new Map<string, string>();
   if (can("locations_write")) {
@@ -174,7 +174,7 @@ export async function copyPlan(
     activityIds.set(item.id, copy.id);
   }
 
-  if (can("dress_codes_write")) {
+  if (current.capabilities?.dress_codes_write === true) {
     const saved = [...current.dress_codes];
     for (const item of source.dressCodes) {
       const input = {
@@ -188,7 +188,7 @@ export async function copyPlan(
       if (done) continue;
       // The outfit is worth copying without its reference photo.
       const image = item.reference_image_available && current.capabilities?.dress_code_images_write ? await copyImage(item.id).catch(() => undefined) : undefined;
-      version = await versionAfter(await api.saveDressCode(tripId, undefined, { ...input, ...(image ? { reference_image_id: image } : {}), expected_plan_version: version }, newKey()));
+      version = await versionAfter(await api.copyPlanDressCode(tripId, { ...input, ...(image ? { reference_image_id: image } : {}), expected_plan_version: version }, newKey()));
     }
   }
 

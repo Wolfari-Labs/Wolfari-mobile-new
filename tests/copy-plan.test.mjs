@@ -3,6 +3,7 @@ import test from "node:test";
 import { copiedTripId, copyOf, copyPlan, isTemplate, sampleSource, tripSource } from "../src/features/trips/model/copy-plan.ts";
 import { sampleIds } from "../src/features/trips/model/sample-trips.ts";
 import { ApiError } from "../src/shared/api/api-client.ts";
+import { createTripsApi } from "../src/features/trips/api/trips.api.ts";
 
 const ZONE = "Asia/Ho_Chi_Minh";
 const target = { id: "new", start_at: "2028-02-27T17:00:00.000Z", timezone: ZONE };
@@ -27,7 +28,7 @@ const sourcePlan = {
 /** A server that enforces versions and the time-or-day rule. `lose` drops the nth write's answer. */
 function server(lose) {
   const plan = {
-    plan_version: 1, permissions: { can_edit: true }, capabilities: { locations_reorder: true, dress_code_images_write: true },
+    plan_version: 1, permissions: { can_edit: true }, capabilities: { locations_reorder: true, dress_codes_write: true, dress_code_images_write: true },
     selected_locations: [], activities: [], dress_codes: [], packing_items: [],
   };
   let ids = 0, writes = 0;
@@ -52,7 +53,7 @@ function server(lose) {
       assert.ok(!(input.starts_at && input.scheduled_date), "a time or a day, never both");
       return write(expected_plan_version, () => add(plan.activities, { scheduled_date: null, ...input }));
     },
-    saveDressCode: async (_t, _id, { expected_plan_version, ...input }) => write(expected_plan_version, () => add(plan.dress_codes, input)),
+    copyPlanDressCode: async (_t, { expected_plan_version, ...input }) => write(expected_plan_version, () => add(plan.dress_codes, input)),
     savePackingBatch: async (_t, items, version) => { assert.ok(items.length <= 50); return write(version, () => { items.forEach((item) => add(plan.packing_items, item)); return {}; }); },
   };
   return { api, plan, writes: () => writes };
@@ -80,6 +81,38 @@ test("a duplicated trip keeps every item, moves each day and the clock stays the
   assert.equal(plan.packing_items.length, 60);
   assert.ok(plan.packing_items.every((x) => x.assigned_member_id === null && !("status" in x)));
   assert.equal(plan.packing_items[0].due_at, "2028-02-27T13:00:00.000Z");
+});
+
+test("plan copies use the legacy route only when explicitly supported", async () => {
+  for (const supported of [true, false, undefined]) {
+    const { api, plan } = server();
+    plan.capabilities.dress_codes_write = supported;
+    const requests = [];
+    api.copyPlanDressCode = createTripsApi({
+      request: async (path, options) => {
+        requests.push({ path, ...options });
+        return { plan_version: 2 };
+      },
+    }).copyPlanDressCode;
+    const source = tripSource(sourceTrip, {
+      ...sourcePlan, activities: [], selected_locations: [], packing_items: [],
+      dress_codes: [{ ...sourcePlan.dress_codes[0], scope_type: "TRIP", activity_id: null }],
+    });
+    let uploads = 0;
+    await copyPlan(api, target, source, () => "copy-key", async () => { uploads++; return "photo"; });
+    assert.equal(uploads, supported ? 1 : 0);
+    assert.equal(requests.length, supported ? 1 : 0);
+    if (supported) {
+      const [request] = requests;
+      assert.equal(request.path, "/trips/new/dress-codes");
+      assert.equal(request.method, "POST");
+      assert.equal(request.headers["Idempotency-Key"], "copy-key");
+      assert.deepEqual(request.body, {
+        scope_type: "TRIP", plan_date: null, activity_id: null, label: "Áo trắng",
+        description: "be", reference_image_id: "photo", expected_plan_version: 1,
+      });
+    }
+  }
 });
 
 test("a lost answer at any write is resumed without duplicates", async () => {

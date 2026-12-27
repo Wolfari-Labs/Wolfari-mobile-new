@@ -4,6 +4,7 @@ import type {
   Activity,
   ActivityInput,
   CreateTrip,
+  DressCode,
   DressWorkspace,
   DressCodeInput,
   Invitation,
@@ -160,6 +161,15 @@ export function createTripsApi(client: ApiClient) {
           key,
         ),
       ),
+    // Only for copying older plan entries when the target advertises dress_codes_write.
+    copyPlanDressCode: (
+      tripId: string,
+      input: Pick<DressCode, "scope_type" | "plan_date" | "activity_id" | "label" | "description"> & {
+        reference_image_id?: string;
+        expected_plan_version: number;
+      },
+      key: string,
+    ) => client.request<DressCode>(`/trips/${id(tripId)}/dress-codes`, write("POST", input, key)),
     dressWorkspace: (tripId: string, signal?: AbortSignal) =>
       client.request<DressWorkspace>(`/trips/${id(tripId)}/dresscode?schema_version=2`, { signal }),
     saveDressCode: (
