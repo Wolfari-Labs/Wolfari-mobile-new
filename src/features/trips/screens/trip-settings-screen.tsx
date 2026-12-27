@@ -1,6 +1,6 @@
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
-import { Archive, ArchiveRestore, Crown, Download, ShieldCheck, Tag, UserPlus } from "lucide-react-native";
+import { Archive, ArchiveRestore, Copy, Crown, Download, ShieldCheck, Tag, UserPlus } from "lucide-react-native";
 import { useCallback, useState } from "react";
 import { View } from "react-native";
 
@@ -74,12 +74,7 @@ export default function TripSettingsScreen() {
 
   return (
     <Screen
-      onRefresh={() => {
-        void resource.reload();
-        void members.reload();
-        void fund.reload();
-        if (owner) void policy.reload();
-      }}
+      onRefresh={() => Promise.all([resource.reload(), members.reload(), fund.reload(), owner && policy.reload()])}
       refreshing={resource.loading && !!data}
     >
       <TopBar title="Cài đặt chuyến đi" />
@@ -115,7 +110,8 @@ export default function TripSettingsScreen() {
             <ListRow icon={Users} tone="info" title="Bạn đồng hành" subtitle="Thành viên và lời mời" onPress={() => go("/trip/[id]/members")} />
             {!archived && <ListRow icon={UserPlus} tone="accent" title="Mời bạn bè" subtitle="Mã mời, QR hoặc email" onPress={() => go("/trip/[id]/invite")} />}
             <ListRow icon={BellRing} tone="sun" title="Lịch nhắc của tôi" onPress={() => go("/trip/[id]/reminders")} />
-            <ListRow icon={Download} tone="primary" title="Xuất & chia sẻ" subtitle="Kế hoạch PDF cho cả nhóm" onPress={() => go("/trip/[id]/export")} />
+            <ListRow icon={Download} tone="primary" title="Xuất & chia sẻ" subtitle="PDF, Excel và file lịch" onPress={() => go("/trip/[id]/export")} />
+            <ListRow icon={Copy} tone="accent" title="Nhân bản chuyến đi" subtitle="Dùng lại kế hoạch này cho ngày khác" onPress={() => router.push({ pathname: "/create-trip", params: { copy: id } })} />
           </ListGroup>
 
           {owner && (
