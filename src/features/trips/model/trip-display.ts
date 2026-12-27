@@ -35,18 +35,6 @@ export function shortRange(trip: Dated) {
   return `${a.day}/${a.month} – ${b.day}/${b.month}`;
 }
 
-/** "12 → 15" and "Tháng 12, 2026" for the spotlight ticket. */
-export function ticketDates(trip: Dated) {
-  const { first, last } = tripSpan(trip);
-  const a = dm(first);
-  const b = dm(last);
-  const sameMonth = a.month === b.month && first.slice(0, 4) === last.slice(0, 4);
-  return {
-    range: first === last ? `${a.day}` : sameMonth ? `${a.day} → ${b.day}` : `${a.day}/${a.month} → ${b.day}/${b.month}`,
-    month: sameMonth ? `Tháng ${a.month}, ${first.slice(0, 4)}` : `${first.slice(0, 4)}`,
-  };
-}
-
 export type Countdown = { kind: "upcoming"; days: number } | { kind: "ongoing"; day: number; total: number } | { kind: "done" };
 
 /** Days until departure, or which day of the trip it is, in the trip's own timezone. */
@@ -85,12 +73,6 @@ export function moneyShort(amount: string | number) {
   return new Intl.NumberFormat("vi-VN").format(value);
 }
 
-/** Sum of the planned budgets that are set; undefined when none is. */
-export function budgetTotal(trips: Pick<Trip, "budget_amount">[]) {
-  const values = trips.map((trip) => toNumber(trip.budget_amount)).filter((v): v is number => v !== undefined);
-  return values.length ? values.reduce((a, b) => a + b, 0) : undefined;
-}
-
 export function destinationOf(trip: Pick<Trip, "description">) {
   return tripFacts(trip.description).destination;
 }
@@ -122,13 +104,12 @@ export function coverPhoto(trip: Pick<Trip, "id" | "name" | "description">): Cov
   return FALLBACKS[Math.abs(hash) % FALLBACKS.length];
 }
 
-/** The trip that matters now: the one under way, else the next to depart. */
-export function currentTrip<T extends Pick<Trip, "lifecycle" | "start_at" | "id">>(trips: T[]): T | undefined {
-  const ongoing = trips.find((trip) => trip.lifecycle === "ONGOING");
-  if (ongoing) return ongoing;
+/** Trips not over yet: the ones under way first, then the next to depart. */
+export function tripsAhead<T extends Pick<Trip, "lifecycle" | "start_at" | "id">>(trips: T[]): T[] {
+  const later = (trip: T) => (trip.lifecycle === "ONGOING" ? 0 : 1);
   return trips
-    .filter((trip) => trip.lifecycle === "UPCOMING")
-    .sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at) || a.id.localeCompare(b.id))[0];
+    .filter((trip) => trip.lifecycle === "ONGOING" || trip.lifecycle === "UPCOMING")
+    .sort((a, b) => later(a) - later(b) || Date.parse(a.start_at) - Date.parse(b.start_at) || a.id.localeCompare(b.id));
 }
 
 export function greeting(now = new Date()) {

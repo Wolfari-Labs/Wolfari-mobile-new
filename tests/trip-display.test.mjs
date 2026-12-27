@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  budgetTotal,
   countdown,
   countdownLabel,
   coverPhoto,
-  currentTrip,
   moneyShort,
   shortRange,
-  ticketDates,
   tripSpan,
+  tripsAhead,
 } from "../src/features/trips/model/trip-display.ts";
 
 const tz = "Asia/Ho_Chi_Minh";
@@ -19,7 +17,6 @@ const hoian = { id: "a", name: "Hội An – Đà Nẵng", description: null, st
 test("trip span and short ranges use the trip's local days", () => {
   assert.deepEqual(tripSpan(hoian), { first: "2026-12-12", last: "2026-12-15", days: 4 });
   assert.equal(shortRange(hoian), "12 – 15/12");
-  assert.deepEqual(ticketDates(hoian), { range: "12 → 15", month: "Tháng 12, 2026" });
   const across = { ...hoian, start_at: "2027-01-29T17:00:00Z", end_at: "2027-02-03T17:00:00Z" };
   assert.equal(shortRange(across), "30/1 – 3/2");
 });
@@ -35,13 +32,11 @@ test("countdown counts local days before and during a trip", () => {
   assert.equal(countdownLabel(countdown({ ...hoian, lifecycle: "COMPLETED" })), undefined);
 });
 
-test("compact VND amounts and budget totals", () => {
+test("compact VND amounts", () => {
   assert.equal(moneyShort("9600000"), "9,6 tr");
   assert.equal(moneyShort(18_000_000), "18 tr");
   assert.equal(moneyShort(950_000), "950 k");
   assert.equal(moneyShort(1_200_000_000), "1,2 tỷ");
-  assert.equal(budgetTotal([{ budget_amount: "1000" }, { budget_amount: null }, {}]), 1000);
-  assert.equal(budgetTotal([{ budget_amount: null }]), undefined);
 });
 
 test("cover photo matches the destination, else a stable fallback", () => {
@@ -51,13 +46,14 @@ test("cover photo matches the destination, else a stable fallback", () => {
   assert.equal(coverPhoto({ id: "abc", name: "Đi chơi", description: null }), pick);
 });
 
-test("current trip prefers one under way, then the earliest upcoming", () => {
+test("trips ahead: the one under way, then the earliest upcoming", () => {
   const trips = [
     { id: "2", lifecycle: "UPCOMING", start_at: "2027-01-01T00:00:00Z" },
     { id: "1", lifecycle: "UPCOMING", start_at: "2026-12-20T00:00:00Z" },
     { id: "3", lifecycle: "COMPLETED", start_at: "2026-01-01T00:00:00Z" },
   ];
-  assert.equal(currentTrip(trips)?.id, "1");
-  assert.equal(currentTrip([...trips, { id: "4", lifecycle: "ONGOING", start_at: "2026-12-01T00:00:00Z" }])?.id, "4");
-  assert.equal(currentTrip([trips[2]]), undefined);
+  const ids = (list) => tripsAhead(list).map((trip) => trip.id);
+  assert.deepEqual(ids(trips), ["1", "2"]);
+  assert.deepEqual(ids([...trips, { id: "4", lifecycle: "ONGOING", start_at: "2026-12-25T00:00:00Z" }]), ["4", "1", "2"]);
+  assert.deepEqual(ids([trips[2]]), []);
 });

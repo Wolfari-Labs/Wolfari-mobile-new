@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BAR_HEIGHT, heroPose, routePose } from "../src/features/home/hero-motion.ts";
+import { deckLift, deckPose, dragDeck, settleDeck } from "../src/features/home/deck-motion.ts";
 import { END, readerPose, readerTrail } from "../src/features/notifications/read-all-flight.ts";
 import { sideways, slotShift, targetAt } from "../src/features/trips/model/order-drag.ts";
 import { keepSlotTimes, movedToDay } from "../src/features/trips/model/schedule-draft.ts";
-import { riseShare } from "../src/shared/ui/arrival-motion.ts";
 
 const tz = "Asia/Ho_Chi_Minh";
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`);
@@ -14,19 +13,29 @@ const at = (id, hour) => ({
 });
 const hour = (draft) => (draft?.kind === "timed" ? draft.starts_at.slice(11, 13) : draft?.kind);
 
-test("the cover folds into the bar at its stop and never uncovers the next block early", () => {
-  for (const scroll of [0, 68, 200, 432, 433, 900]) {
-    const { inside, whole, p } = heroPose(scroll, 68, 440);
-    const top = 68 - scroll + whole + inside;
-    const bottom = 68 - scroll + whole + 440;
-    near(top, Math.max(0, 68 - scroll));
-    assert.ok(bottom >= BAR_HEIGHT - 1e-6);
-    if (p < 1) near(whole, 0);
+test("the pile of trips: one card per swipe, and it never leaves its ends", () => {
+  near(dragDeck(0, -165, 3), 0.5);
+  near(dragDeck(0, 100, 3), -100 / 330 * 0.3);
+  near(dragDeck(2, -330, 3), 2.3);
+  // Too short: back to where it was. Far enough, or quick: the next one.
+  assert.equal(settleDeck(0.2, 0, 0, 3), 0);
+  assert.equal(settleDeck(0.3, 0, 0, 3), 1);
+  assert.equal(settleDeck(0.05, 0, -900, 3), 1);
+  assert.equal(settleDeck(1.9, 2, 900, 3), 1);
+  assert.equal(settleDeck(2.2, 2, -900, 3), 2);
+  assert.equal(settleDeck(-0.1, 0, 900, 3), 0);
+  assert.equal(settleDeck(0, 0, 0, 1), 0);
+});
+
+test("the next card meets the top place, and a turned card is hidden once it is off the page", () => {
+  for (const at of [0, 1, 2]) {
+    const top = deckPose(at, at, 350);
+    for (const [key, value] of Object.entries({ x: 0, y: 0, angle: 0, scale: 1, shade: 0 })) near(top[key], value);
   }
-  near(heroPose(-80, 68, 440).p, 0);
-  near(routePose(0).x, 196);
-  near(routePose(900).y, 40);
-  assert.deepEqual([riseShare(0), riseShare(180)], [0, 1]);
+  assert.deepEqual([deckLift(0, 0), deckLift(0, 0.5), deckLift(1, 0.5)], [0, 1, 0]);
+  const gone = deckPose(0, 1.1, 350);
+  assert.ok(gone.x < -350 && !gone.seen);
+  assert.ok(deckPose(0, 1, 350).x <= -408);
 });
 
 test("times keep their places: activities trade them and keep their own length", () => {
