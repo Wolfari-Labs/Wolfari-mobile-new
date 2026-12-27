@@ -14,6 +14,7 @@ dist/
 web-build/
 /public/canvaskit.wasm
 /assets/ocr/reader.html
+/assets/map/trip-map.html
 expo-env.d.ts
 
 # Native

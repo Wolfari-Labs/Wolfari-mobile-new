@@ -8,7 +8,7 @@ export type TripMapProps = {
   selectedId?: string;
   onSelect: (id: string) => void;
   route?: MapRoute;
-  mapType?: "standard" | "satellite" | "paper";
+  mapType?: "standard" | "paper";
   /** Called after the user pans or zooms (not after the map fits itself). */
   onUserMove?: (region: MapRegion) => void;
   /** Change it to make the map frame the current points again. */

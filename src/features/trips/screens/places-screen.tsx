@@ -1,13 +1,17 @@
 import { openURL } from "expo-linking";
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { Bike, ChevronLeft, Footprints, LocateFixed, Navigation, Plus, X, type LucideIcon } from "lucide-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
+import Animated, { useAnimatedScrollHandler, useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CalendarPlus, Car, CircleAlert, Info, Search, Trash2 } from "@/shared/ui/brand-lucide";
 import { ApiError } from "@/shared/api/api-client";
 import { errorMessage } from "@/shared/api/errors";
+import type { Box } from "@/features/shell/model/page-flight";
+import { PulledPage, PullFrame, usePullFlight } from "@/features/shell/pull-flight";
+import { useAccessibilityPreferences } from "@/shared/hooks/use-accessibility-preferences";
 import { useCommand } from "@/shared/hooks/use-command";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { shadowCard } from "@/shared/theme/tokens";
@@ -17,9 +21,10 @@ import { PlaceCard } from "../components/place-card";
 import { usePlaceSelection } from "../components/place-selection";
 import { TripMap, type MapPoint, type MapRoute } from "../components/trip-map";
 import { sectionOrder, switchTripSection, TRIP_BAR_SPACE, TripTabBar } from "../components/trip-navigation";
-import { useTrip } from "../hooks/use-trip";
+import { handTrip, useTrip } from "../hooks/use-trip";
 import { activityMinutes, nextSlot } from "../model/auto-schedule";
 import { DEFAULT_CENTER, POI_GROUPS, centerOf, distanceLabel, durationLabel, formActivityType, regionBbox, straightLine, validCoordinates, type MapRegion } from "../model/place";
+import { listScale } from "../model/photo-flight";
 import { coordsOf, fromPoi, fromSaved, matchingLocation, storeLocation, type PlaceItem } from "../model/place-item";
 import type { Activity, Plan, PoiCategory, PoiQuery, RouteMode, Trip } from "../types";
 import { activityDay, calendarLabel, sortedActivities, timeLabel, tripDays } from "../utils";
@@ -59,8 +64,12 @@ function MapChip({ label, selected, onPress, a11y }: { label: string; selected: 
 export default function PlacesScreen() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const { selectPlace } = usePlaceSelection();
-  const resource = useTrip();
+  const { selectPlace, setFlight, open, pull } = usePlaceSelection();
+  const { reduceMotion } = useAccessibilityPreferences();
+  const focused = useIsFocused();
+  /** The place page lies over this list, which must still be there when the photo comes back. */
+  const stay = useRef(false);
+  const resource = useTrip(false, stay);
   const arrival = whenLoaded(useTabArrival(sectionOrder("places"), !!resource.data));
   const { data, api, id } = resource;
   const command = useCommand();
@@ -70,10 +79,17 @@ export default function PlacesScreen() {
   const editable = !!plan?.permissions.can_edit;
   const canWrite = editable && !resource.loading && !resource.error && !command.busy;
   const { height } = useWindowDimensions();
+  const mapHeight = Math.max(360, Math.min(540, height * 0.54));
+  const { scrollY } = arrival;
+  const follow = useAnimatedScrollHandler((event) => {
+    scrollY.set(event.contentOffset.y);
+  });
+  // A finger on the map moves the map; below it, it pulls the page.
+  const flight = usePullFlight({ scrollY, refresh: resource.reload, from: mapHeight });
   const [chosenTab, setTab] = useState<Tab>();
   const [selected, setSelected] = useState<string>();
   const [fitKey, setFitKey] = useState(0);
-  const [mapType, setMapType] = useState<"standard" | "satellite" | "paper">("standard");
+  const [mapType, setMapType] = useState<"standard" | "paper">("standard");
   const [error, setError] = useState<string>();
   const [limit, setLimit] = useState(PAGE);
   // Explore
@@ -119,13 +135,26 @@ export default function PlacesScreen() {
   const center = savedCenter ?? DEFAULT_CENTER;
   const activitiesAt = (placeId: string) => (plan?.activities ?? []).filter((a) => a.selected_location_id === placeId);
   const sharedMatch = (place: PlaceItem) => matchingLocation(plan?.selected_locations ?? [], place);
-  function openDetails(place: PlaceItem, activityId?: string) {
+  function openDetails(place: PlaceItem, row: string, activityId?: string, photo?: Box) {
+    const flies = !!photo && photo.width > 0 && !reduceMotion && !!data;
     selectPlace(place);
+    setFlight(flies ? { row, from: photo } : undefined);
+    if (flies) {
+      stay.current = true;
+      handTrip(api, id, data);
+    }
     router.push({
       pathname: "/trip/[id]/place",
-      params: { id, placeId: place.id, ...(place.id.startsWith("poi:") || place.id.startsWith("search:") ? { q: place.name } : {}), ...(activityId ? { activityId } : {}) },
+      params: {
+        id,
+        placeId: place.id,
+        ...(place.id.startsWith("poi:") || place.id.startsWith("search:") ? { q: place.name } : {}),
+        ...(activityId ? { activityId } : {}),
+        ...(flies ? { via: "photo" } : {}),
+      },
     });
   }
+  const behind = useAnimatedStyle(() => ({ transform: [{ scale: listScale(open.get(), pull.get()) }] }));
 
   async function runSearch(next: PoiQuery) {
     if (!data) return;
@@ -419,363 +448,379 @@ export default function PlacesScreen() {
       </Screen>
     );
 
-  const mapHeight = Math.max(360, Math.min(540, height * 0.54));
-  return (
-    <View className="flex-1 bg-background">
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: TRIP_BAR_SPACE + insets.bottom + 28 }}
-        refreshControl={<RefreshControl refreshing={resource.loading} onRefresh={() => void resource.reload()} tintColor={colors.primary} colors={[colors.primary]} />}
-      >
-        <View style={{ height: mapHeight }} className="bg-primary-soft">
-          <TripMap
-            points={points}
-            selectedId={selected}
-            onSelect={setSelected}
-            route={activeRoute?.line}
-            mapType={mapType}
-            fitKey={`${tab}:${routeDay}:${fitKey}`}
-            onUserMove={tab === "explore" ? setMoved : undefined}
-            height={mapHeight}
-          />
-          <View pointerEvents="box-none" style={{ position: "absolute", top: insets.top + 10, left: 16, right: 16, gap: 8, zIndex: 500 }}>
-            <View className="flex-row items-center gap-2">
-              <Pressable accessibilityRole="button" accessibilityLabel="Quay lại" onPress={back} style={shadowCard} className="h-12 w-12 items-center justify-center rounded-full border border-border bg-surface">
-                <ChevronLeft size={22} color={colors.ink} />
-              </Pressable>
-              <View style={shadowCard} className="h-12 flex-1 flex-row items-center gap-2 rounded-full border border-border bg-surface pl-4 pr-1.5">
-                <Search size={18} color={colors.mutedForeground} />
-                <TextInput
-                  accessibilityLabel="Khám phá địa điểm"
-                  value={query}
-                  onChangeText={(value) => {
-                    setQuery(value);
-                    if (value.trim()) setTab("explore");
-                  }}
-                  placeholder="Tìm địa điểm"
-                  placeholderTextColor={colors.mutedForeground}
-                  maxLength={200}
-                  returnKeyType="search"
-                  onSubmitEditing={searchText}
-                  autoCorrect={false}
-                  className="min-w-0 flex-1 py-2 font-sans text-[15px] text-foreground"
-                  style={Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : undefined}
-                />
-                {!!query && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Xoá từ khoá"
-                    hitSlop={8}
-                    onPress={() => {
-                      setQuery("");
-                      void runSearch(nearbyQuery(group));
-                    }}
-                    className="h-7 w-7 items-center justify-center rounded-full bg-surface-muted"
-                  >
-                    <X size={14} color={colors.mutedForeground} />
-                  </Pressable>
-                )}
-                {!!query && <Button label="Tìm" size="sm" block={false} loading={searching} accessibilityLabel="Tìm địa điểm" onPress={searchText} />}
-              </View>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 6, paddingVertical: 4 }}>
-              {POI_GROUPS.map((item) => (
-                <MapChip
-                  key={item.value}
-                  label={item.label}
-                  selected={tab === "explore" && group === item.value}
+  const page = (
+    <>
+      <View style={{ height: mapHeight }} className="bg-primary-soft">
+        <TripMap
+          points={points}
+          selectedId={selected}
+          onSelect={setSelected}
+          route={activeRoute?.line}
+          mapType={mapType}
+          fitKey={`${tab}:${routeDay}:${fitKey}`}
+          onUserMove={tab === "explore" ? setMoved : undefined}
+          height={mapHeight}
+        />
+        <View pointerEvents="box-none" style={{ position: "absolute", top: insets.top + 10, left: 16, right: 16, gap: 8, zIndex: 500 }}>
+          <View className="flex-row items-center gap-2">
+            <Pressable accessibilityRole="button" accessibilityLabel="Quay lại" onPress={back} style={shadowCard} className="h-12 w-12 items-center justify-center rounded-full border border-border bg-surface">
+              <ChevronLeft size={22} color={colors.ink} />
+            </Pressable>
+            <View style={shadowCard} className="h-12 flex-1 flex-row items-center gap-2 rounded-full border border-border bg-surface pl-4 pr-1.5">
+              <Search size={18} color={colors.mutedForeground} />
+              <TextInput
+                accessibilityLabel="Khám phá địa điểm"
+                value={query}
+                onChangeText={(value) => {
+                  setQuery(value);
+                  if (value.trim()) setTab("explore");
+                }}
+                placeholder="Tìm địa điểm"
+                placeholderTextColor={colors.mutedForeground}
+                maxLength={200}
+                returnKeyType="search"
+                onSubmitEditing={searchText}
+                autoCorrect={false}
+                className="min-w-0 flex-1 py-2 font-sans text-[15px] text-foreground"
+                style={Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : undefined}
+              />
+              {!!query && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Xoá từ khoá"
+                  hitSlop={8}
                   onPress={() => {
-                    setGroup(item.value);
-                    setTab("explore");
-                    void runSearch(typed ? textQuery(typed, item.value) : nearbyQuery(item.value));
+                    setQuery("");
+                    void runSearch(nearbyQuery(group));
                   }}
-                />
-              ))}
-            </ScrollView>
-          </View>
-          <View pointerEvents="box-none" style={{ position: "absolute", bottom: 34, left: 16, right: Platform.OS === "web" ? 58 : 16, zIndex: 500 }} className="flex-row items-end justify-between">
-            <View className="flex-row gap-1.5">
-              <MapChip label="Số" a11y="Bản đồ số" selected={mapType === "standard"} onPress={() => setMapType("standard")} />
-              <MapChip label="Giấy" a11y="Bản đồ giấy" selected={mapType === "paper"} onPress={() => setMapType("paper")} />
-              {Platform.OS !== "web" && <MapChip label="Vệ tinh" selected={mapType === "satellite"} onPress={() => setMapType("satellite")} />}
+                  className="h-7 w-7 items-center justify-center rounded-full bg-surface-muted"
+                >
+                  <X size={14} color={colors.mutedForeground} />
+                </Pressable>
+              )}
+              {!!query && <Button label="Tìm" size="sm" block={false} loading={searching} accessibilityLabel="Tìm địa điểm" onPress={searchText} />}
             </View>
-            {!!points.length && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Hiện toàn bộ điểm trên bản đồ"
-                onPress={() => setFitKey((value) => value + 1)}
-                style={shadowCard}
-                className="h-11 w-11 items-center justify-center rounded-full border border-border bg-surface"
-              >
-                <LocateFixed size={20} color={colors.ink} />
-              </Pressable>
-            )}
           </View>
-          {marked && !searching && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 6, paddingVertical: 4 }}>
+            {POI_GROUPS.map((item) => (
+              <MapChip
+                key={item.value}
+                label={item.label}
+                selected={tab === "explore" && group === item.value}
+                onPress={() => {
+                  setGroup(item.value);
+                  setTab("explore");
+                  void runSearch(typed ? textQuery(typed, item.value) : nearbyQuery(item.value));
+                }}
+              />
+            ))}
+          </ScrollView>
+        </View>
+        <View pointerEvents="box-none" style={{ position: "absolute", bottom: 34, left: 16, right: Platform.OS === "web" ? 58 : 16, zIndex: 500 }} className="flex-row items-end justify-between">
+          <View className="flex-row gap-1.5">
+            <MapChip label="Số" a11y="Bản đồ số" selected={mapType === "standard"} onPress={() => setMapType("standard")} />
+            <MapChip label="Giấy" a11y="Bản đồ giấy" selected={mapType === "paper"} onPress={() => setMapType("paper")} />
+          </View>
+          {!!points.length && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Chi tiết ${marked.place.name}`}
-              onPress={() => openDetails(marked.place, marked.activity?.id)}
-              style={[shadowCard, { position: "absolute", bottom: 90, alignSelf: "center", maxWidth: "85%", zIndex: 500 }]}
-              className="flex-row items-center gap-1.5 rounded-full border border-border bg-surface px-4 py-2.5"
+              accessibilityLabel="Hiện toàn bộ điểm trên bản đồ"
+              onPress={() => setFitKey((value) => value + 1)}
+              style={shadowCard}
+              className="h-11 w-11 items-center justify-center rounded-full border border-border bg-surface"
             >
-              <Text numberOfLines={1} className="flex-shrink font-sans-bold text-[13px] text-ink">
-                {marked.place.name}
-              </Text>
-              <Text className="font-sans-bold text-[13px] text-primary">Xem ›</Text>
+              <LocateFixed size={20} color={colors.ink} />
             </Pressable>
-          )}
-          {tab === "explore" && moved && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => void runSearch({ bbox: regionBbox(moved), category: group, limit: 150 })}
-              style={[shadowCard, { position: "absolute", top: insets.top + 118, alignSelf: "center", zIndex: 501 }]}
-              className="rounded-full border border-border bg-surface px-3.5 py-2"
-            >
-              <Text className="font-sans-bold text-[13px] text-primary">Tìm trong khu vực này</Text>
-            </Pressable>
-          )}
-          {searching && (
-            <View pointerEvents="none" style={{ position: "absolute", top: insets.top + 118, alignSelf: "center", zIndex: 501 }} className="flex-row items-center gap-2 rounded-full bg-ink/80 px-3 py-1.5">
-              <ActivityIndicator size="small" color="#fff" />
-              <Text className="font-sans-bold text-[12px] text-white">Đang tìm…</Text>
-            </View>
           )}
         </View>
+        {marked && !searching && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Chi tiết ${marked.place.name}`}
+            onPress={() => openDetails(marked.place, marked.activity?.id ?? marked.place.id, marked.activity?.id)}
+            style={[shadowCard, { position: "absolute", bottom: 90, alignSelf: "center", maxWidth: "85%", zIndex: 500 }]}
+            className="flex-row items-center gap-1.5 rounded-full border border-border bg-surface px-4 py-2.5"
+          >
+            <Text numberOfLines={1} className="flex-shrink font-sans-bold text-[13px] text-ink">
+              {marked.place.name}
+            </Text>
+            <Text className="font-sans-bold text-[13px] text-primary">Xem ›</Text>
+          </Pressable>
+        )}
+        {tab === "explore" && moved && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void runSearch({ bbox: regionBbox(moved), category: group, limit: 150 })}
+            style={[shadowCard, { position: "absolute", top: insets.top + 118, alignSelf: "center", zIndex: 501 }]}
+            className="rounded-full border border-border bg-surface px-3.5 py-2"
+          >
+            <Text className="font-sans-bold text-[13px] text-primary">Tìm trong khu vực này</Text>
+          </Pressable>
+        )}
+        {searching && (
+          <View pointerEvents="none" style={{ position: "absolute", top: insets.top + 118, alignSelf: "center", zIndex: 501 }} className="flex-row items-center gap-2 rounded-full bg-ink/80 px-3 py-1.5">
+            <ActivityIndicator size="small" color="#fff" />
+            <Text className="font-sans-bold text-[12px] text-white">Đang tìm…</Text>
+          </View>
+        )}
+      </View>
 
-        {/* The map stays still; the sheet below it flies in. */}
-        <ArrivalProvider value={arrival}>
-          <View className="-mt-5 gap-3.5 rounded-t-[28px] bg-background px-5 pt-2.5">
-            <View className="h-[5px] w-11 self-center rounded-full bg-surface-sunken" />
-            <FlyIn>
-              <View className="gap-0.5">
-                <Heading level={2}>{tab === "route" && routeDay ? `Ngày ${days.indexOf(routeDay) + 1} · ${stops.length} điểm dừng` : tab === "saved" ? "Địa điểm của nhóm" : "Khám phá quanh đây"}</Heading>
-                <Text className="font-sans text-[13px] text-muted-foreground">
-                  {tab === "route"
-                    ? activeRoute
-                      ? `${distanceLabel(activeRoute.distance)}${activeRoute.duration ? ` · ${durationLabel(activeRoute.duration / 60)}` : ""}`
-                      : stops.length > 1
-                        ? "Đang tính lộ trình…"
-                        : "Theo thứ tự lộ trình"
-                    : tab === "saved"
-                      ? `${savedPlaces.length} địa điểm · ${trip.name}`
-                      : results && !searching && results.items.length
-                        ? `${results.items.length} địa điểm ${typed ? `cho “${typed}”` : "quanh địa điểm của nhóm"}${results.truncated ? " · phóng to để xem đủ" : ""}`
-                        : "Gợi ý trong khung bản đồ"}
-                </Text>
-              </View>
-            </FlyIn>
+      {/* The map stays still; the sheet below it flies in. */}
+      <ArrivalProvider value={arrival}>
+        <View className="-mt-5 gap-3.5 rounded-t-[28px] bg-background px-5 pt-2.5">
+          <View className="h-[5px] w-11 self-center rounded-full bg-surface-sunken" />
+          <FlyIn>
+            <View className="gap-0.5">
+              <Heading level={2}>{tab === "route" && routeDay ? `Ngày ${days.indexOf(routeDay) + 1} · ${stops.length} điểm dừng` : tab === "saved" ? "Địa điểm của nhóm" : "Khám phá quanh đây"}</Heading>
+              <Text className="font-sans text-[13px] text-muted-foreground">
+                {tab === "route"
+                  ? activeRoute
+                    ? `${distanceLabel(activeRoute.distance)}${activeRoute.duration ? ` · ${durationLabel(activeRoute.duration / 60)}` : ""}`
+                    : stops.length > 1
+                      ? "Đang tính lộ trình…"
+                      : "Theo thứ tự lộ trình"
+                  : tab === "saved"
+                    ? `${savedPlaces.length} địa điểm · ${trip.name}`
+                    : results && !searching && results.items.length
+                      ? `${results.items.length} địa điểm ${typed ? `cho “${typed}”` : "quanh địa điểm của nhóm"}${results.truncated ? " · phóng to để xem đủ" : ""}`
+                      : "Gợi ý trong khung bản đồ"}
+              </Text>
+            </View>
+          </FlyIn>
 
+          <FlyIn>
+            <Segmented
+              label="Danh sách địa điểm"
+              options={[
+                { value: "saved", label: `Đã lưu · ${savedPlaces.length}` },
+                { value: "explore", label: "Quanh đây" },
+                { value: "route", label: "Lộ trình" },
+              ]}
+              value={tab}
+              onChange={switchTab}
+            />
+          </FlyIn>
+
+          {tab === "saved" && editable && sharedWrites && (
             <FlyIn>
-              <Segmented
-                label="Danh sách địa điểm"
-                options={[
-                  { value: "saved", label: `Đã lưu · ${savedPlaces.length}` },
-                  { value: "explore", label: "Quanh đây" },
-                  { value: "route", label: "Lộ trình" },
-                ]}
-                value={tab}
-                onChange={switchTab}
+              <Button
+                label="Tự thêm địa điểm"
+                icon={Plus}
+                variant="secondary"
+                size="sm"
+                block={false}
+                disabled={!canWrite}
+                onPress={() => {
+                  setManualError(undefined);
+                  setManual(true);
+                }}
               />
             </FlyIn>
+          )}
+          {!sharedWrites && <Text className="font-sans text-[13px] text-muted-foreground">Máy chủ chưa hỗ trợ lưu địa điểm cho nhóm. Bạn vẫn có thể tìm và thêm hoạt động.</Text>}
 
-            {tab === "saved" && editable && sharedWrites && (
-              <FlyIn>
-                <Button
-                  label="Tự thêm địa điểm"
-                  icon={Plus}
-                  variant="secondary"
-                  size="sm"
-                  block={false}
-                  disabled={!canWrite}
-                  onPress={() => {
-                    setManualError(undefined);
-                    setManual(true);
-                  }}
-                />
-              </FlyIn>
-            )}
-            {!sharedWrites && <Text className="font-sans text-[13px] text-muted-foreground">Máy chủ chưa hỗ trợ lưu địa điểm cho nhóm. Bạn vẫn có thể tìm và thêm hoạt động.</Text>}
-
-            {tab === "route" && (
-              <>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-mx-5" contentContainerStyle={{ gap: 6, paddingHorizontal: 20 }}>
-                  {days.map((value, index) => (
+          {tab === "route" && (
+            <>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-mx-5" contentContainerStyle={{ gap: 6, paddingHorizontal: 20 }}>
+                {days.map((value, index) => (
+                  <Pressable
+                    key={value}
+                    accessibilityRole="tab"
+                    accessibilityLabel={`Ngày ${index + 1} · ${calendarLabel(value)}`}
+                    accessibilityState={{ selected: routeDay === value }}
+                    onPress={() => {
+                      setDay(value);
+                      setSelected(undefined);
+                    }}
+                    className={cn("h-9 justify-center rounded-full border px-3.5", routeDay === value ? "border-primary bg-primary" : "border-border bg-surface")}
+                  >
+                    <Text className={cn("font-sans-semibold text-[13px]", routeDay === value ? "text-primary-foreground" : "text-ink")}>
+                      Ngày {index + 1} · {value.slice(8)}/{value.slice(5, 7)}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+              <View accessibilityRole="tablist" className="flex-row gap-1.5">
+                {MODES.map(({ value, label, icon: Glyph }) => {
+                  const on = mode === value;
+                  return (
                     <Pressable
                       key={value}
                       accessibilityRole="tab"
-                      accessibilityLabel={`Ngày ${index + 1} · ${calendarLabel(value)}`}
-                      accessibilityState={{ selected: routeDay === value }}
-                      onPress={() => {
-                        setDay(value);
-                        setSelected(undefined);
-                      }}
-                      className={cn("h-9 justify-center rounded-full border px-3.5", routeDay === value ? "border-primary bg-primary" : "border-border bg-surface")}
+                      accessibilityLabel={label}
+                      accessibilityState={{ selected: on }}
+                      onPress={() => setMode(value)}
+                      className={cn("h-10 flex-1 flex-row items-center justify-center gap-1.5 rounded-full border", on ? "border-primary bg-primary-soft" : "border-border bg-surface")}
                     >
-                      <Text className={cn("font-sans-semibold text-[13px]", routeDay === value ? "text-primary-foreground" : "text-ink")}>
-                        Ngày {index + 1} · {value.slice(8)}/{value.slice(5, 7)}
+                      <Glyph size={16} color={on ? colors.primarySoftForeground : colors.mutedForeground} />
+                      <Text numberOfLines={1} className={cn("font-sans-semibold text-[13px]", on ? "text-primary-soft-foreground" : "text-foreground")}>
+                        {label}
                       </Text>
                     </Pressable>
-                  ))}
-                </ScrollView>
-                <View accessibilityRole="tablist" className="flex-row gap-1.5">
-                  {MODES.map(({ value, label, icon: Glyph }) => {
-                    const on = mode === value;
-                    return (
-                      <Pressable
-                        key={value}
-                        accessibilityRole="tab"
-                        accessibilityLabel={label}
-                        accessibilityState={{ selected: on }}
-                        onPress={() => setMode(value)}
-                        className={cn("h-10 flex-1 flex-row items-center justify-center gap-1.5 rounded-full border", on ? "border-primary bg-primary-soft" : "border-border bg-surface")}
-                      >
-                        <Glyph size={16} color={on ? colors.primarySoftForeground : colors.mutedForeground} />
-                        <Text numberOfLines={1} className={cn("font-sans-semibold text-[13px]", on ? "text-primary-soft-foreground" : "text-foreground")}>
-                          {label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </>
-            )}
-
-            {error && (
-              <Callout icon={CircleAlert} tone="danger" live>
-                {error}
-              </Callout>
-            )}
-            {command.error && !adding && !deleting && !manual && (
-              <>
-                <Callout icon={CircleAlert} tone="danger" live>
-                  {command.error}
-                </Callout>
-                <Button
-                  label="Tải lại địa điểm của nhóm"
-                  variant="secondary"
-                  size="md"
-                  onPress={() => {
-                    command.clearError();
-                    void resource.reload();
-                  }}
-                />
-              </>
-            )}
-            {tab === "explore" && results?.mock && <Callout icon={Info}>Kết quả từ nguồn dữ liệu mô phỏng của môi trường thử nghiệm.</Callout>}
-            {tab === "explore" &&
-              results?.warnings.map((warning) =>
-                travelWarnings[warning] ? (
-                  <Text key={warning} className="font-sans text-[13px] text-muted-foreground">
-                    {travelWarnings[warning]}
-                  </Text>
-                ) : null,
-              )}
-            {tab === "explore" && results?.note && <Callout icon={Info}>{results.note}</Callout>}
-
-            <FlyIn>
-              <View className="gap-2.5">
-                {shown.map(({ place, tone, marker, meta, activity }) => {
-                  const savedRow = tab === "saved" ? plan.selected_locations.find((p) => p.id === place.id) : sharedMatch(place);
-                  const hasCoords = !!coordsOf(place);
-                  return (
-                    <PlaceCard
-                      key={activity?.id ?? place.id}
-                      place={place}
-                      tone={tone}
-                      marker={marker}
-                      selected={selected === (activity?.id ?? place.id)}
-                      meta={tab === "explore" ? (savedRow ? "✓ Đã lưu cho nhóm" : undefined) : meta}
-                      onPress={() => openDetails(place, activity?.id)}
-                    >
-                      {editable && tab !== "route" && (
-                        <Button
-                          label="Thêm vào lịch"
-                          accessibilityLabel={`Thêm hoạt động tại ${place.name}`}
-                          icon={CalendarPlus}
-                          size="sm"
-                          block={false}
-                          disabled={!canWrite}
-                          onPress={() => {
-                            command.clearError();
-                            setError(undefined);
-                            setAdding(place);
-                          }}
-                        />
-                      )}
-                      {editable && sharedWrites && tab === "explore" && !savedRow && (
-                        <Button label="Lưu cho nhóm" accessibilityLabel={`Lưu ${place.name} cho nhóm`} size="sm" variant="secondary" block={false} disabled={!canWrite} onPress={() => void saveShared(place)} />
-                      )}
-                      {hasCoords && tab !== "route" && (
-                        <Button label="Chỉ đường" accessibilityLabel={`Chỉ đường tới ${place.name}`} icon={Navigation} size="sm" variant="ghost" block={false} onPress={() => void directions(place)} />
-                      )}
-                      {editable && sharedWrites && tab === "saved" && !activitiesAt(place.id).length && (
-                        <Button label="Xoá" accessibilityLabel={`Xoá ${place.name} khỏi nhóm`} icon={Trash2} size="sm" variant="ghost" block={false} disabled={!canWrite} onPress={() => setDeleting(place)} />
-                      )}
-                    </PlaceCard>
                   );
                 })}
               </View>
-            </FlyIn>
-            {tab === "explore" && ordered.length > shown.length && (
-              <Button label={`Xem thêm ${Math.min(PAGE, ordered.length - shown.length)} địa điểm`} variant="ghost" size="md" onPress={() => setLimit((value) => value + PAGE)} />
-            )}
+            </>
+          )}
 
-            {tab === "saved" && !savedPlaces.length && (
-              <FlyIn>
-                <EmptyState scene="day" title="Chưa có điểm dừng" body="Mở Quanh đây để tìm nơi muốn đến rồi lưu cho cả nhóm.">
-                  <Button label="Khám phá quanh đây" size="md" block={false} className="self-center" onPress={openExplore} />
-                </EmptyState>
-              </FlyIn>
-            )}
-            {tab === "explore" && !searching && results && !results.items.length && !results.note && (
-              <EmptyState scene="search" title="Thử một ý tưởng khác nhé" body="Đổi nhóm địa điểm, tìm theo tên hoặc kéo bản đồ rồi bấm “Tìm trong khu vực này”." />
-            )}
-            {tab === "route" && stops.length < 2 && (
-              <EmptyState
-                scene="day"
-                title={stops.length ? "Cần thêm một điểm dừng" : "Ngày này chưa có điểm dừng"}
-                body="Lộ trình nối các hoạt động trong ngày đã gắn địa điểm. Thêm địa điểm vào lịch trình từ tab Đã lưu hoặc Quanh đây."
+          {error && (
+            <Callout icon={CircleAlert} tone="danger" live>
+              {error}
+            </Callout>
+          )}
+          {command.error && !adding && !deleting && !manual && (
+            <>
+              <Callout icon={CircleAlert} tone="danger" live>
+                {command.error}
+              </Callout>
+              <Button
+                label="Tải lại địa điểm của nhóm"
+                variant="secondary"
+                size="md"
+                onPress={() => {
+                  command.clearError();
+                  void resource.reload();
+                }}
               />
-            )}
-            {tab === "route" && unplaced.length > 0 && (
-              <View className="flex-row items-start gap-1.5">
-                <X size={13} color={colors.mutedForeground} />
-                <Text className="flex-1 font-sans text-[12px] leading-[17px] text-muted-foreground">Chưa có trên lộ trình (chưa gắn địa điểm): {unplaced.map((a) => a.title).join(", ")}.</Text>
-              </View>
-            )}
-            {tab === "route" && activeRoute && (
-              <View className="gap-1">
-                <Text className="font-sans text-[12px] leading-[17px] text-muted-foreground">
-                  {activeRoute.basis === "straight"
-                    ? "Đường chim bay (nét đứt) · chưa có dữ liệu chỉ đường, khoảng cách thực tế sẽ dài hơn."
-                    : activeRoute.basis === "car-estimate"
-                      ? `Theo đường xe chạy qua ${stops.length} điểm · thời gian ${mode === "WALKING" ? "đi bộ" : "đạp xe"} ước tính theo quãng đường.`
-                      : `Theo đường ${mode === "WALKING" ? "đi bộ" : mode === "CYCLING" ? "xe đạp" : "xe chạy"} thực tế qua ${stops.length} điểm.`}
+            </>
+          )}
+          {tab === "explore" && results?.mock && <Callout icon={Info}>Kết quả từ nguồn dữ liệu mô phỏng của môi trường thử nghiệm.</Callout>}
+          {tab === "explore" &&
+            results?.warnings.map((warning) =>
+              travelWarnings[warning] ? (
+                <Text key={warning} className="font-sans text-[13px] text-muted-foreground">
+                  {travelWarnings[warning]}
                 </Text>
-                {activeRoute.attribution.length > 0 && (
-                  <View className="flex-row flex-wrap gap-x-2.5">
-                    {activeRoute.attribution.map((item) =>
-                      item.url ? (
-                        <Text key={item.text} accessibilityRole="link" onPress={() => void openURL(item.url!).catch(() => {})} className="font-sans text-[11px] text-primary underline">
-                          {item.text}
-                        </Text>
-                      ) : (
-                        <Text key={item.text} className="font-sans text-[11px] text-muted-foreground">
-                          {item.text}
-                        </Text>
-                      ),
-                    )}
-                  </View>
-                )}
-              </View>
+              ) : null,
             )}
-            {credits.length > 0 && <Text className="text-center font-sans text-[11px] leading-[15px] text-muted-foreground">Dữ liệu địa điểm: {credits.join(" · ")}</Text>}
-          </View>
-        </ArrivalProvider>
-      </ScrollView>
+          {tab === "explore" && results?.note && <Callout icon={Info}>{results.note}</Callout>}
+
+          <FlyIn>
+            <View className="gap-2.5">
+              {shown.map(({ place, tone, marker, meta, activity }) => {
+                const savedRow = tab === "saved" ? plan.selected_locations.find((p) => p.id === place.id) : sharedMatch(place);
+                const hasCoords = !!coordsOf(place);
+                const row = activity?.id ?? place.id;
+                return (
+                  <PlaceCard
+                    key={row}
+                    row={row}
+                    place={place}
+                    tone={tone}
+                    marker={marker}
+                    selected={selected === row}
+                    meta={tab === "explore" ? (savedRow ? "✓ Đã lưu cho nhóm" : undefined) : meta}
+                    onPress={(photo) => openDetails(place, row, activity?.id, photo)}
+                  >
+                    {editable && tab !== "route" && (
+                      <Button
+                        label="Thêm vào lịch"
+                        accessibilityLabel={`Thêm hoạt động tại ${place.name}`}
+                        icon={CalendarPlus}
+                        size="sm"
+                        block={false}
+                        disabled={!canWrite}
+                        onPress={() => {
+                          command.clearError();
+                          setError(undefined);
+                          setAdding(place);
+                        }}
+                      />
+                    )}
+                    {editable && sharedWrites && tab === "explore" && !savedRow && (
+                      <Button label="Lưu cho nhóm" accessibilityLabel={`Lưu ${place.name} cho nhóm`} size="sm" variant="secondary" block={false} disabled={!canWrite} onPress={() => void saveShared(place)} />
+                    )}
+                    {hasCoords && tab !== "route" && (
+                      <Button label="Chỉ đường" accessibilityLabel={`Chỉ đường tới ${place.name}`} icon={Navigation} size="sm" variant="ghost" block={false} onPress={() => void directions(place)} />
+                    )}
+                    {editable && sharedWrites && tab === "saved" && !activitiesAt(place.id).length && (
+                      <Button label="Xoá" accessibilityLabel={`Xoá ${place.name} khỏi nhóm`} icon={Trash2} size="sm" variant="ghost" block={false} disabled={!canWrite} onPress={() => setDeleting(place)} />
+                    )}
+                  </PlaceCard>
+                );
+              })}
+            </View>
+          </FlyIn>
+          {tab === "explore" && ordered.length > shown.length && (
+            <Button label={`Xem thêm ${Math.min(PAGE, ordered.length - shown.length)} địa điểm`} variant="ghost" size="md" onPress={() => setLimit((value) => value + PAGE)} />
+          )}
+
+          {tab === "saved" && !savedPlaces.length && (
+            <FlyIn>
+              <EmptyState scene="day" title="Chưa có điểm dừng" body="Mở Quanh đây để tìm nơi muốn đến rồi lưu cho cả nhóm.">
+                <Button label="Khám phá quanh đây" size="md" block={false} className="self-center" onPress={openExplore} />
+              </EmptyState>
+            </FlyIn>
+          )}
+          {tab === "explore" && !searching && results && !results.items.length && !results.note && (
+            <EmptyState scene="search" title="Thử một ý tưởng khác nhé" body="Đổi nhóm địa điểm, tìm theo tên hoặc kéo bản đồ rồi bấm “Tìm trong khu vực này”." />
+          )}
+          {tab === "route" && stops.length < 2 && (
+            <EmptyState
+              scene="day"
+              title={stops.length ? "Cần thêm một điểm dừng" : "Ngày này chưa có điểm dừng"}
+              body="Lộ trình nối các hoạt động trong ngày đã gắn địa điểm. Thêm địa điểm vào lịch trình từ tab Đã lưu hoặc Quanh đây."
+            />
+          )}
+          {tab === "route" && unplaced.length > 0 && (
+            <View className="flex-row items-start gap-1.5">
+              <X size={13} color={colors.mutedForeground} />
+              <Text className="flex-1 font-sans text-[12px] leading-[17px] text-muted-foreground">Chưa có trên lộ trình (chưa gắn địa điểm): {unplaced.map((a) => a.title).join(", ")}.</Text>
+            </View>
+          )}
+          {tab === "route" && activeRoute && (
+            <View className="gap-1">
+              <Text className="font-sans text-[12px] leading-[17px] text-muted-foreground">
+                {activeRoute.basis === "straight"
+                  ? "Đường chim bay (nét đứt) · chưa có dữ liệu chỉ đường, khoảng cách thực tế sẽ dài hơn."
+                  : activeRoute.basis === "car-estimate"
+                    ? `Theo đường xe chạy qua ${stops.length} điểm · thời gian ${mode === "WALKING" ? "đi bộ" : "đạp xe"} ước tính theo quãng đường.`
+                    : `Theo đường ${mode === "WALKING" ? "đi bộ" : mode === "CYCLING" ? "xe đạp" : "xe chạy"} thực tế qua ${stops.length} điểm.`}
+              </Text>
+              {activeRoute.attribution.length > 0 && (
+                <View className="flex-row flex-wrap gap-x-2.5">
+                  {activeRoute.attribution.map((item) =>
+                    item.url ? (
+                      <Text key={item.text} accessibilityRole="link" onPress={() => void openURL(item.url!).catch(() => {})} className="font-sans text-[11px] text-primary underline">
+                        {item.text}
+                      </Text>
+                    ) : (
+                      <Text key={item.text} className="font-sans text-[11px] text-muted-foreground">
+                        {item.text}
+                      </Text>
+                    ),
+                  )}
+                </View>
+              )}
+            </View>
+          )}
+          {credits.length > 0 && <Text className="text-center font-sans text-[11px] leading-[15px] text-muted-foreground">Dữ liệu địa điểm: {credits.join(" · ")}</Text>}
+        </View>
+      </ArrivalProvider>
+    </>
+  );
+  const scroller = (
+    <Animated.ScrollView
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      showsVerticalScrollIndicator={false}
+      scrollEventThrottle={16}
+      overScrollMode={flight ? "never" : undefined}
+      onScroll={follow}
+      contentContainerStyle={{ paddingBottom: TRIP_BAR_SPACE + insets.bottom + 28 }}
+      refreshControl={flight ? undefined : <RefreshControl refreshing={resource.loading} onRefresh={() => void resource.reload()} tintColor={colors.primary} colors={[colors.primary]} />}
+    >
+      {flight ? <PulledPage pull={flight}>{page}</PulledPage> : page}
+    </Animated.ScrollView>
+  );
+  return (
+    <Animated.View
+      accessibilityElementsHidden={!focused}
+      importantForAccessibility={focused ? "auto" : "no-hide-descendants"}
+      aria-hidden={!focused}
+      style={[{ flex: 1, backgroundColor: colors.background, transformOrigin: "50% 60%" }, behind]}
+    >
+      {flight ? <PullFrame pull={flight}>{scroller}</PullFrame> : scroller}
       <TripTabBar />
 
       <QuickAddSheet
@@ -866,7 +911,7 @@ export default function PlacesScreen() {
           </Callout>
         )}
       </Sheet>
-    </View>
+    </Animated.View>
   );
 }
 

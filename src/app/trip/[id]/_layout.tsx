@@ -19,6 +19,11 @@ export default function TripLayout() {
         <TripBarHost id={id}>
           <Stack screenOptions={{ headerShown: false }}>
             <Stack.Screen name="activity" options={{ presentation: "modal" }} />
+            {/* Opened by a photo of the map's list, the page draws its own way in over that list. */}
+            <Stack.Screen
+              name="place"
+              options={({ route }) => ((route.params as { via?: string } | undefined)?.via === "photo" ? { presentation: "transparentModal", animation: "none" } : {})}
+            />
             {/* Sections of the trip bar are siblings: they fade, and their blocks fly in. */}
             {SECTIONS.map((name) => (
               <Stack.Screen key={name} name={name} options={{ animation: reduceMotion ? "none" : "fade" }} />

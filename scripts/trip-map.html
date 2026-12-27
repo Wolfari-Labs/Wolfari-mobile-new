@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Bản đồ</title>
+<style>/* MAP_CSS */</style>
+<style>
+  html, body, #map { height: 100%; margin: 0; background: #e1f2ec; }
+  body { overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  .pin {
+    box-sizing: border-box; min-width: 28px; height: 28px; padding: 0 6px; margin: 0;
+    display: flex; align-items: center; justify-content: center;
+    border: 2px solid #fff; border-radius: 17px; box-shadow: 0 2px 6px rgb(0 0 0 / .3);
+    font: 800 12px/1 system-ui, sans-serif;
+  }
+  .pin[aria-pressed=true] { min-width: 34px; height: 34px; border-color: #f4b740; }
+  .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 0; }
+  .maplibregl-ctrl-attrib { font: 10px/16px system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script>/* MAP_JS */</script>
+<script>
+/*
+ * The app's map. The app calls window.setTripMap(state) with everything the map shows; the page
+ * answers with { type }: "open" (waiting for the first state), "ready", "failed", "select", "move".
+ */
+(() => {
+  const post = (message) => window.ReactNativeWebView.postMessage(JSON.stringify(message));
+
+  // The same free basemaps as the website: OpenFreeMap, then plain OpenStreetMap. No key needed.
+  const VECTOR = 'https://tiles.openfreemap.org/styles/positron';
+  const RASTER = {
+    version: 8,
+    sources: {
+      osm: {
+        type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+      },
+    },
+    layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
+  };
+  const LOAD_TIMEOUT = 12000;
+  const START = { center: [108.2022, 16.0544], zoom: 13 };
+  const PALETTES = {
+    standard: {
+      background: '#f2f3f0', water: '#b9deef', park: '#d9edd8', landcover_wood: '#c0dfc8', landuse_residential: '#eaeae6', building: '#eaeae5',
+      waterway: '#8ac6df', highway_minor: '#e0e0e0', highway_major_casing: '#c7c8bd', highway_major_inner: '#fffdf3',
+      highway_motorway_casing: '#dbbd86', highway_motorway_inner: '#ffedbc',
+    },
+    paper: {
+      background: '#f2ebdd', water: '#adccd1', park: '#d8e6cd', landcover_wood: '#cbdcbd', landuse_residential: '#ebe1cd', building: '#e4d8c0',
+      waterway: '#94bcc4', highway_minor: '#fffaeb', highway_major_casing: '#d3c3a0', highway_major_inner: '#fffaeb',
+      highway_motorway_casing: '#c9a96f', highway_motorway_inner: '#f9e3b0',
+    },
+  };
+
+  let map, state, timer;
+  let raster = false, ready = false, styled = false, given = false;
+  /** Until the person moves the map, it keeps its points in view, also when they arrive or the box changes late. */
+  let moved = false;
+  const pins = new Map();
+
+  function bounds() {
+    const all = [...state.pins, ...(state.route ? state.route.line : [])];
+    if (!all.length) return null;
+    const box = new maplibregl.LngLatBounds();
+    for (const point of all) box.extend(Array.isArray(point) ? point : point.at);
+    return box;
+  }
+  const fitting = () => ({ padding: state.padding, maxZoom: state.pins.length + (state.route ? 2 : 0) === 1 ? 15 : 16 });
+  function frame(duration) {
+    const box = bounds();
+    if (box) map.fitBounds(box, { ...fitting(), duration });
+  }
+
+  function paint() {
+    const colours = PALETTES[state.look];
+    if (raster) {
+      map.setPaintProperty('osm', 'raster-saturation', state.look === 'paper' ? -0.55 : 0);
+      map.setPaintProperty('osm', 'raster-brightness-max', state.look === 'paper' ? 0.94 : 1);
+      return;
+    }
+    for (const [id, colour] of Object.entries(colours)) {
+      const layer = map.getLayer(id);
+      if (layer) map.setPaintProperty(id, `${layer.type}-color`, colour);
+    }
+  }
+
+  /** The basemap prefers English names ("Dragon Bridge"): Vietnamese first, then whatever is in Latin letters. */
+  function nameInVietnamese() {
+    if (raster) return;
+    for (const { id, type } of map.getStyle().layers) {
+      if (type !== 'symbol' || !JSON.stringify(map.getLayoutProperty(id, 'text-field') ?? '').includes('name')) continue;
+      map.setLayoutProperty(id, 'text-field', ['coalesce', ['get', 'name:vi'], ['get', 'name:latin'], ['get', 'name']]);
+    }
+  }
+
+  function drawRoute() {
+    const { route } = state;
+    map.getSource('route').setData({
+      type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: route ? route.line : [] },
+    });
+    map.setLayoutProperty('route-edge', 'visibility', route && !route.dashed ? 'visible' : 'none');
+    if (!route) return;
+    map.setPaintProperty('route', 'line-color', route.colour);
+    map.setPaintProperty('route', 'line-dasharray', route.dashed ? [1.4, 2.2] : undefined);
+  }
+
+  function drawPins() {
+    const seen = new Set();
+    for (const pin of state.pins) {
+      seen.add(pin.id);
+      const key = JSON.stringify(pin);
+      let entry = pins.get(pin.id);
+      if (entry && entry.key === key) continue;
+      if (!entry) {
+        const element = document.createElement('button');
+        element.type = 'button';
+        element.className = 'pin';
+        element.addEventListener('click', () => post({ type: 'select', id: pin.id }));
+        entry = { element, marker: new maplibregl.Marker({ element }).setLngLat(pin.at).addTo(map) };
+        pins.set(pin.id, entry);
+      }
+      const { element, marker } = entry;
+      entry.key = key;
+      marker.setLngLat(pin.at);
+      element.textContent = pin.label;
+      element.setAttribute('aria-label', pin.name);
+      element.setAttribute('aria-pressed', String(pin.selected));
+      element.style.background = pin.fill;
+      element.style.color = pin.text;
+      element.style.zIndex = pin.selected ? 10 : pin.above ? 5 : 1;
+    }
+    for (const [id, { marker }] of pins) {
+      if (seen.has(id)) continue;
+      marker.remove();
+      pins.delete(id);
+    }
+  }
+
+  function fail() {
+    if (ready) return;
+    clearTimeout(timer);
+    if (raster) {
+      // Every tile that fails ends up here; the app needs to hear it once.
+      if (!given) post({ type: 'failed' });
+      given = true;
+      return;
+    }
+    raster = true;
+    styled = false;
+    timer = setTimeout(fail, LOAD_TIMEOUT);
+    map.setStyle(RASTER, { diff: false });
+  }
+
+  function open() {
+    const box = bounds();
+    map = new maplibregl.Map({
+      container: 'map',
+      style: VECTOR,
+      ...(box ? { bounds: box, fitBoundsOptions: fitting() } : START),
+      attributionControl: false,
+      dragRotate: false, pitchWithRotate: false, touchPitch: false,
+      // Three pixels per point cost a phone a lot and are hard to tell from two.
+      pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+    });
+    map.touchZoomRotate.disableRotation();
+    map.addControl(new maplibregl.AttributionControl({ compact: false }), 'bottom-right');
+    timer = setTimeout(fail, LOAD_TIMEOUT);
+    map.on('style.load', () => {
+      styled = true;
+      map.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      const layout = { 'line-cap': 'round', 'line-join': 'round' };
+      map.addLayer({ id: 'route-edge', type: 'line', source: 'route', layout, paint: { 'line-color': '#fff', 'line-width': 8 } });
+      map.addLayer({ id: 'route', type: 'line', source: 'route', layout, paint: { 'line-width': 5 } });
+      paint();
+      nameInVietnamese();
+      drawRoute();
+    });
+    // The first tile of the basemap: from here on there is a map to look at.
+    map.on('sourcedata', (event) => {
+      if (ready || !event.tile || event.sourceId === 'route') return;
+      ready = true;
+      clearTimeout(timer);
+      post({ type: 'ready' });
+    });
+    map.on('error', fail);
+    map.on('resize', () => { if (!moved) frame(0); });
+    map.on('movestart', (event) => { if (event.originalEvent) moved = true; });
+    map.on('moveend', (event) => {
+      if (!event.originalEvent) return;
+      const box = map.getBounds(), centre = map.getCenter();
+      post({
+        type: 'move',
+        region: {
+          latitude: centre.lat, longitude: centre.lng,
+          latitudeDelta: box.getNorth() - box.getSouth(), longitudeDelta: box.getEast() - box.getWest(),
+        },
+      });
+    });
+  }
+
+  // An omitted route keeps the previous line. An explicit null clears it.
+  window.setTripMap = (next, route) => {
+    const before = state;
+    next.route = route === undefined ? before?.route : route;
+    state = next;
+    if (!before) {
+      try {
+        open();
+      } catch {
+        // No WebGL on this phone.
+        map = undefined;
+        post({ type: 'failed' });
+        return;
+      }
+      drawPins();
+      return;
+    }
+    if (!map) return;
+    drawPins();
+    if (styled) {
+      if (before.look !== next.look) paint();
+      if (before.route !== next.route) drawRoute();
+    }
+    if (before.fitKey !== next.fitKey) {
+      moved = false;
+      frame(350);
+    } else if (!moved && (before.pins.length !== next.pins.length || Boolean(before.route) !== Boolean(next.route))) frame(350);
+  };
+  post({ type: 'open' });
+})();
+</script>
+</body>
+</html>

@@ -1,9 +1,7 @@
-import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
 import { openURL } from "expo-linking";
 import { router, useLocalSearchParams } from "expo-router";
 import { Check, ChevronLeft, Navigation } from "lucide-react-native";
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -12,8 +10,9 @@ import { useApi } from "@/shared/api/use-api";
 import { useCommand } from "@/shared/hooks/use-command";
 import { useResource } from "@/shared/hooks/use-resource";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { Button, Callout, EmptyState, Eyebrow, IconButton, ResourceState, Screen, TopBar } from "@/shared/ui";
+import { Button, Callout, EmptyState, Eyebrow, FlyIn, IconButton, ResourceState, Screen, TopBar } from "@/shared/ui";
 import { PlaceNumber } from "../components/activity-row";
+import { PhotoPage, usePhotoPage } from "../components/photo-page";
 import { usePlaceSelection } from "../components/place-selection";
 import { useTrip } from "../hooks/use-trip";
 import { centerOf, durationLabel, formActivityType } from "../model/place";
@@ -52,11 +51,13 @@ function usePlaceLookup(
 export default function PlaceDetailScreen() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const { placeId, activityId, q } = useLocalSearchParams<{ placeId?: string; activityId?: string; q?: string }>();
+  const { placeId, activityId, q, via } = useLocalSearchParams<{ placeId?: string; activityId?: string; q?: string; via?: string }>();
   const resource = useTrip();
   const { id, data, api } = resource;
   const command = useCommand();
-  const { place: selected } = usePlaceSelection();
+  const { place: selected, flight: planned } = usePlaceSelection();
+  /** For the whole life of the page: the photo of the list it grew out of, if any. */
+  const [flight] = useState(via === "photo" ? planned : undefined);
   const cached = selected?.id === placeId ? selected : undefined;
   const savedById = data?.plan.selected_locations.find((p) => p.id === placeId);
   const providerId = savedById?.provider_place_id;
@@ -76,6 +77,7 @@ export default function PlaceDetailScreen() {
   const writable = !!data?.plan.permissions.can_edit && !resource.loading && !resource.error && !command.busy;
   const [linkError, setLinkError] = useState<string>();
   const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/trip/[id]/places", params: { id } }));
+  const motion = usePhotoPage(flight, back);
 
   async function save() {
     if (saved || !place || !data?.plan.capabilities?.locations_write || !writable) return saved;
@@ -101,7 +103,9 @@ export default function PlaceDetailScreen() {
     });
   }
 
-  if (!data || !place || !trip)
+  const ready = !!data && !!trip && !!place;
+  // The photo is already on its way while the trip is read again.
+  if (!ready && !(flight && cached && !resource.error))
     return (
       <Screen>
         <TopBar title="Chi tiết địa điểm" onBack={back} />
@@ -115,15 +119,37 @@ export default function PlaceDetailScreen() {
       </Screen>
     );
 
+  const shown = place ?? cached;
+  const photo = shown?.photo;
+  const page = { motion, photo: photo && { thumb: photo.uri, full: photo.fullUri ?? photo.uri, label: "Ảnh " + shown.name } };
+  const buttons = (extra?: ReactNode) => (
+    <View style={{ top: insets.top + 10 }} className="absolute left-4 right-4 flex-row justify-between">
+      <IconButton icon={ChevronLeft} label="Quay lại" onPress={motion.close} />
+      {extra}
+    </View>
+  );
+  if (!ready) return <PhotoPage {...page} head={buttons()} />;
+
   const facts = [
     { icon: Clock, label: "Thời gian gợi ý", value: durationLabel(place.durationMin) ? `Nên dành ${durationLabel(place.durationMin).replace("~", "khoảng ")}` : undefined },
     { icon: Compass, label: "Loại hình", value: place.categoryLabel },
     { icon: Shirt, label: "Trang phục gợi ý", value: place.dressHint },
   ].filter((fact) => fact.value);
   const hasCoords = place.latitude !== null && place.longitude !== null;
+  function openPlan() {
+    const plan = { pathname: "/trip/[id]/itinerary", params: { id, day: day ?? "unscheduled" } } as const;
+    // Opened by a photo this page is a layer over the list, and a section must not be stacked on a layer.
+    if (flight) router.replace(plan);
+    else router.navigate(plan);
+  }
   return (
-    <Screen
-      gap={16}
+    <PhotoPage
+      {...page}
+      art={
+        <View className="flex-1 items-center justify-center">
+          <MapPin size={88} color={colors.primary} />
+        </View>
+      }
       footer={
         activity ? (
           <View className="flex-row gap-2.5">
@@ -138,57 +164,43 @@ export default function PlaceDetailScreen() {
                 onPress={() => router.push({ pathname: "/trip/[id]/activity", params: { id, activityId: activity.id } })}
               />
             )}
-            <Button
-              label="Lịch trình"
-              icon={CalendarDays}
-              block={false}
-              className="flex-1"
-              onPress={() => router.navigate({ pathname: "/trip/[id]/itinerary", params: { id, day: day ?? "unscheduled" } })}
-            />
+            <Button label="Lịch trình" icon={CalendarDays} block={false} className="flex-1" onPress={openPlan} />
           </View>
         ) : data.plan.permissions.can_edit ? (
           <Button label="Thêm vào lịch trình" icon={CalendarPlus} disabled={!writable} loading={command.busy} onPress={() => void add()} />
         ) : undefined
       }
-    >
-      <View style={{ marginTop: -(insets.top + 12) }} className="-mx-5 h-[300px] overflow-hidden bg-primary-soft">
-        {place.photo ? (
-          <Image source={{ uri: place.photo.fullUri ?? place.photo.uri }} style={{ position: "absolute", inset: 0 }} contentFit="cover" accessibilityLabel={"Ảnh " + place.name} />
-        ) : (
-          <View className="flex-1 items-center justify-center">
-            <MapPin size={88} color={colors.primary} />
-          </View>
-        )}
-        <LinearGradient colors={["rgba(0,0,0,0.25)", "rgba(0,0,0,0.05)", "rgba(0,0,0,0.78)"]} locations={[0, 0.45, 1]} style={{ position: "absolute", inset: 0 }} />
-        <View style={{ top: insets.top + 10 }} className="absolute left-4 right-4 flex-row justify-between">
-          <IconButton icon={ChevronLeft} label="Quay lại" onPress={back} />
-          {saved ? (
-            <View accessible accessibilityLabel="Đã lưu cho nhóm" className="h-11 flex-row items-center gap-1.5 rounded-full bg-surface px-3.5">
-              <Check size={16} color={colors.success} />
-              <Text className="font-sans-semibold text-[13px] text-success">Đã lưu cho nhóm</Text>
+      head={
+        <>
+          {buttons(
+            saved ? (
+              <View accessible accessibilityLabel="Đã lưu cho nhóm" className="h-11 flex-row items-center gap-1.5 rounded-full bg-surface px-3.5">
+                <Check size={16} color={colors.success} />
+                <Text className="font-sans-semibold text-[13px] text-success">Đã lưu cho nhóm</Text>
+              </View>
+            ) : (
+              data.plan.capabilities?.locations_write && data.plan.permissions.can_edit && <IconButton icon={Heart} label="Lưu địa điểm cho nhóm" disabled={!writable} onPress={() => void save()} />
+            ),
+          )}
+          <View className="absolute bottom-0 left-0 right-0 gap-1 p-5">
+            <View className="flex-row items-center gap-2">
+              {savedIndex >= 0 && <PlaceNumber number={savedIndex + 1} size={28} />}
+              <Text accessibilityRole="header" className="flex-1 font-sans-extrabold text-[24px] leading-[29px] tracking-[-0.5px] text-white">
+                {place.name}
+              </Text>
             </View>
-          ) : (
-            data.plan.capabilities?.locations_write && data.plan.permissions.can_edit && <IconButton icon={Heart} label="Lưu địa điểm cho nhóm" disabled={!writable} onPress={() => void save()} />
-          )}
-        </View>
-        <View className="absolute bottom-0 left-0 right-0 gap-1 p-5">
-          <View className="flex-row items-center gap-2">
-            {savedIndex >= 0 && <PlaceNumber number={savedIndex + 1} size={28} />}
-            <Text accessibilityRole="header" className="flex-1 font-sans-extrabold text-[24px] leading-[29px] tracking-[-0.5px] text-white">
-              {place.name}
-            </Text>
+            {!!place.address && <Text className="font-sans text-[13px] text-white/85">{place.address}</Text>}
+            {place.photo && (
+              <Text accessibilityRole="link" onPress={() => void openURL(place.photo!.sourceUrl).catch(() => setLinkError("Chưa thể mở nguồn."))} className="font-sans text-[11px] text-white/70">
+                Ảnh: {place.photo.attribution}
+              </Text>
+            )}
           </View>
-          {!!place.address && <Text className="font-sans text-[13px] text-white/85">{place.address}</Text>}
-          {place.photo && (
-            <Text accessibilityRole="link" onPress={() => void openURL(place.photo!.sourceUrl).catch(() => setLinkError("Chưa thể mở nguồn."))} className="font-sans text-[10px] text-white/70">
-              Ảnh: {place.photo.attribution}
-            </Text>
-          )}
-        </View>
-      </View>
-
-      <View className="gap-4">
-        {facts.length > 0 && (
+        </>
+      }
+    >
+      {facts.length > 0 && (
+        <FlyIn>
           <View className="gap-2.5 rounded-card border border-border bg-surface p-4">
             {facts.map(({ icon: Glyph, label, value }) => (
               <View key={label} accessible accessibilityLabel={`${label}: ${value}`} className="flex-row items-center gap-2.5">
@@ -197,14 +209,18 @@ export default function PlaceDetailScreen() {
               </View>
             ))}
           </View>
-        )}
-        {!!activity?.public_description && (
+        </FlyIn>
+      )}
+      {!!activity?.public_description && (
+        <FlyIn>
           <View className="gap-1.5">
             <Eyebrow>Giới thiệu</Eyebrow>
             <Text className="font-sans text-[15px] leading-[22px] text-foreground">{activity.public_description}</Text>
           </View>
-        )}
-        {activities.length > 0 && (
+        </FlyIn>
+      )}
+      {activities.length > 0 && (
+        <FlyIn>
           <View className="gap-2">
             <Eyebrow>Trong lịch trình</Eyebrow>
             {activities.map((item) => {
@@ -222,8 +238,10 @@ export default function PlaceDetailScreen() {
               );
             })}
           </View>
-        )}
-        {hasCoords && (
+        </FlyIn>
+      )}
+      {hasCoords && (
+        <FlyIn>
           <Button
             label="Chỉ đường"
             icon={Navigation}
@@ -231,7 +249,9 @@ export default function PlaceDetailScreen() {
             size="md"
             onPress={() => void openURL(`https://www.google.com/maps/dir/?api=1&destination=${place.latitude},${place.longitude}`).catch(() => setLinkError("Chưa thể mở chỉ đường."))}
           />
-        )}
+        </FlyIn>
+      )}
+      <FlyIn>
         <View className="gap-1">
           <Text className="font-sans text-[12px] text-muted-foreground">Nguồn địa điểm · {place.source}</Text>
           {place.attribution.map(({ text, url }) => (
@@ -240,12 +260,12 @@ export default function PlaceDetailScreen() {
             </Text>
           ))}
         </View>
-        {(linkError || command.error || resource.error) && (
-          <Callout icon={CircleAlert} tone="danger" live>
-            {linkError || command.error || resource.error!}
-          </Callout>
-        )}
-      </View>
-    </Screen>
+      </FlyIn>
+      {(linkError || command.error || resource.error) && (
+        <Callout icon={CircleAlert} tone="danger" live>
+          {linkError || command.error || resource.error!}
+        </Callout>
+      )}
+    </PhotoPage>
   );
 }
