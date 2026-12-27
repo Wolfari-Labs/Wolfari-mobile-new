@@ -3,10 +3,12 @@ import type { ImagePickerAsset } from "expo-image-picker";
 import { useCallback } from "react";
 import { Platform, type StyleProp } from "react-native";
 
+import { useSession } from "@/features/auth/session/session-provider";
 import { useApi } from "@/shared/api/use-api";
 import { blobDataUrl } from "@/shared/files/private-file-model";
 import { useResource } from "@/shared/hooks/use-resource";
 import { photos } from "@/shared/ui/brand";
+import { readCover } from "../model/cover-requests";
 import { coverPhoto } from "../model/trip-display";
 import type { Trip } from "../types";
 
@@ -39,16 +41,20 @@ type CoverTrip = Pick<Trip, "id" | "name" | "description" | "cover_image_availab
  */
 export function useTripCover(trip: CoverTrip) {
   const api = useApi();
+  const { getSessionSnapshot } = useSession();
   const revision = trip.export_revision;
   const stored = useResource(
     useCallback(
       async (signal: AbortSignal) => {
-        void revision; // A replaced cover bumps export_revision; refetch then.
-        const blob = await api.trips.cover(trip.id, signal);
-        if (blob.size < 1 || blob.size > 5 * 1024 * 1024 || !/^image\/(jpeg|png)$/.test(blob.type)) throw new Error("Ảnh bìa không hợp lệ.");
-        return blobDataUrl(blob);
+        const { profile } = getSessionSnapshot();
+        if (!profile) throw new Error("Chưa đăng nhập.");
+        return readCover(profile, trip.id, revision, signal, async (sharedSignal) => {
+          const blob = await api.trips.cover(trip.id, sharedSignal);
+          if (blob.size < 1 || blob.size > COVER_LIMIT || !/^image\/(jpeg|png)$/.test(blob.type)) throw new Error("Ảnh bìa không hợp lệ.");
+          return blobDataUrl(blob);
+        });
       },
-      [api, trip.id, revision],
+      [api, getSessionSnapshot, trip.id, revision],
     ),
     !!trip.cover_image_available,
   );
