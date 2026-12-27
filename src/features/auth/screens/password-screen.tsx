@@ -7,7 +7,7 @@ import { CircleAlert, CircleCheck, Link2, Lock, Mail } from "@/shared/ui/brand-l
 import { ApiError } from "@/shared/api/api-client";
 import { apiClient } from "@/shared/api/client";
 import { useApi } from "@/shared/api/use-api";
-import { Button, Callout, Display, EmptyScene, Heading, LinkText, Mark, Screen, Text, TextField, TopBar } from "@/shared/ui";
+import { BrushTitle, Button, Callout, EmptyScene, Heading, LinkText, Screen, Text, TextField, TopBar } from "@/shared/ui";
 import { cn } from "@/shared/ui/cn";
 import { accountToken, isEmailCode, passwordError } from "../account-validation";
 import { createAccountApi } from "../api/account.api";
@@ -146,7 +146,9 @@ export default function PasswordScreen({ mode }: { mode: "request" | "reset" | "
         return;
       }
       setError(
-        mode === "change" && cause instanceof ApiError && cause.status === 401
+        mode === "change" && cause instanceof ApiError && cause.reason === "PASSWORD_NOT_SET"
+          ? "Tài khoản này đăng nhập bằng Google nên chưa có mật khẩu. Để đặt mật khẩu, hãy đăng xuất rồi chọn “Quên mật khẩu?”."
+          : mode === "change" && cause instanceof ApiError && cause.status === 401
           ? "Mật khẩu hiện tại chưa đúng hoặc phiên đăng nhập đã hết hạn."
           : mode === "reset" && cause instanceof ApiError && cause.status === 400
             ? linkMode
@@ -212,9 +214,7 @@ export default function PasswordScreen({ mode }: { mode: "request" | "reset" | "
         <AuthBack fallback="/sign-in" />
         <EmptyScene name="lock" size={170} on="background" style={{ alignSelf: "center", marginTop: 4 }} />
         <View className="gap-2.5">
-          <Display className="text-[30px] leading-[34px]">
-            Quên mật khẩu? <Mark>Lấy lại</Mark> trong một phút.
-          </Display>
+          <BrushTitle lead="Quên mật khẩu?" mark="Lấy lại" tail="trong một phút." size={30} />
           <Text tone="muted">Nhập email bạn đã đăng ký. Wolfari sẽ gửi mã khôi phục 6 số.</Text>
         </View>
       </>
@@ -222,9 +222,7 @@ export default function PasswordScreen({ mode }: { mode: "request" | "reset" | "
       <>
         <AuthBack fallback="/forgot-password" />
         <View className="gap-2">
-          <Display>
-            Đặt <Mark>mật khẩu mới</Mark>
-          </Display>
+          <BrushTitle lead="Đặt" mark="mật khẩu mới" />
           <Text tone="muted">
             {linkMode ? "Dán liên kết trong email rồi chọn mật khẩu mới." : "Nhập mã trong email mới nhất rồi chọn mật khẩu mới."}
           </Text>

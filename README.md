@@ -23,6 +23,14 @@ npm run dev:gateway
 
 Nếu đăng nhập trả `403 PERMISSION_DENIED`, kiểm tra hai giá trị này có khớp nhau và khởi động lại `dev:gateway` sau khi đổi cấu hình. `WEB_ORIGIN` là địa chỉ web backend cho phép, khác với địa chỉ API ở cổng `3000`.
 
+## Đăng nhập Google
+
+App mở Google trong trình duyệt. Google trả kết quả về trang `/auth/google/callback` của web, rồi trang đó chuyển mã về app qua `wolfarimobile://auth/google`.
+
+1. Đặt `EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID` (Client ID công khai loại Web, trùng với backend) và `EXPO_PUBLIC_GOOGLE_OAUTH_REDIRECT_URI`. Không đưa client secret vào app.
+2. `GOOGLE_OAUTH_REDIRECT_URIS` của backend và Google Cloud phải có đúng địa chỉ đó. Bản web ở địa chỉ đó phải có trang callback biết chuyển mã về app.
+3. Cài lại app (`npx expo run:android` hoặc EAS build) vì có thêm module native. Expo Go và bản xem trên web không nhận được kết quả từ Google.
+
 ## CI/CD
 
 GitHub Actions chạy `npm ci`, lint, typecheck, unit/contract test và đóng gói thử Android, iOS, web cho mỗi pull request vào `main` và mỗi lần push lên `main`.

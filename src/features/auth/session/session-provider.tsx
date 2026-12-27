@@ -29,6 +29,7 @@ export function useSession() {
   return {
     ...snapshot,
     signIn: session.signIn,
+    signInWith: session.signInWith,
     signOut: session.signOut,
     clearLocalSession: session.clearLocalSession,
     restore: session.restore,

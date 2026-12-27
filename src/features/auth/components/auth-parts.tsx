@@ -4,14 +4,14 @@ import { Pressable, Text, View } from "react-native";
 
 import { IconButton } from "@/shared/ui";
 
-/** Back arrow at the top of an auth page; falls back to a route when there is no history. */
-export function AuthBack({ fallback = "/" }: { fallback?: Href }) {
+/** Back arrow at the top of an auth page; falls back to a route, or runs `onFallback`, when there is no history. */
+export function AuthBack({ fallback = "/", onFallback }: { fallback?: Href; onFallback?: () => void }) {
   return (
     <IconButton
       icon={ChevronLeft}
       label="Quay lại"
       className="self-start"
-      onPress={() => (router.canGoBack() ? router.back() : router.replace(fallback))}
+      onPress={() => (router.canGoBack() ? router.back() : onFallback ? onFallback() : router.replace(fallback))}
     />
   );
 }
