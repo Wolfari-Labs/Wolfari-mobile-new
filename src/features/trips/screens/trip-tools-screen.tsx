@@ -2,7 +2,7 @@ import { router } from "expo-router";
 import { Download, Plane, Sparkles } from "lucide-react-native";
 import { Text, View } from "react-native";
 
-import { Backpack, BellRing, CalendarRange, Compass, Shirt, SlidersHorizontal, Users, Wallet } from "@/shared/ui/brand-lucide";
+import { Backpack, BellRing, CalendarRange, Compass, Route, Shirt, SlidersHorizontal, Users, Wallet } from "@/shared/ui/brand-lucide";
 import { FlyIn, Heading, ListGroup, ListRow } from "@/shared/ui";
 import { TripPage } from "../components/trip-page";
 import { switchTripSection } from "../components/trip-navigation";
@@ -15,6 +15,7 @@ const PAGES = {
   reminders: "/trip/[id]/reminders",
   members: "/trip/[id]/members",
   suggestions: "/trip/[id]/suggestions",
+  "visit-order": "/trip/[id]/visit-order",
   "dress-code": "/trip/[id]/dress-code",
   "price-watch": "/trip/[id]/price-watch",
   export: "/trip/[id]/export",
@@ -70,13 +71,14 @@ export default function TripToolsScreen() {
               <ListGroup title="Khám phá">
                 <ListRow icon={Compass} tone="accent" title="Khám phá & bản đồ" onPress={() => switchTripSection(id, "tools", "places")} />
                 <ListRow icon={Sparkles} tone="sun" title="Gợi ý cho chuyến đi" subtitle="Hành lý và trang phục theo lịch trình, thời tiết" onPress={() => go("suggestions")} />
+                <ListRow icon={Route} tone="primary" title="Gợi ý thứ tự ghé thăm" subtitle="Xếp lại một ngày cho đỡ đi vòng" onPress={() => go("visit-order")} />
               </ListGroup>
             </FlyIn>
             <FlyIn>
               <ListGroup title="Tiện ích trên điện thoại">
                 <ListRow icon={Shirt} tone="accent" title="Dress code" value={plan.dress_codes.length ? `${plan.dress_codes.length} gợi ý` : undefined} onPress={() => go("dress-code")} />
                 <ListRow icon={Plane} tone="info" title="Theo dõi giá vé" subtitle="Chặng bay và ngưỡng báo giá" onPress={() => go("price-watch")} />
-                <ListRow icon={Download} tone="primary" title="Xuất & chia sẻ" subtitle="Kế hoạch PDF cho cả nhóm" onPress={() => go("export")} />
+                <ListRow icon={Download} tone="primary" title="Xuất & chia sẻ" subtitle="PDF, Excel và file lịch" onPress={() => go("export")} />
               </ListGroup>
             </FlyIn>
             <FlyIn>
