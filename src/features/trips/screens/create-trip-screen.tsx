@@ -1,27 +1,37 @@
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { router, useLocalSearchParams } from "expo-router";
-import { ArrowRight, Building2, Landmark, Minus, Mountain, PartyPopper, Plus, Sparkles, Tag, Umbrella, UtensilsCrossed, Waves, X, type LucideIcon } from "lucide-react-native";
+import { ArrowRight, Building2, ChevronRight, Landmark, Minus, Mountain, PartyPopper, Plus, Sparkles, Tag, Umbrella, UtensilsCrossed, Waves, X, type LucideIcon } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
-import { BackHandler, Pressable, View } from "react-native";
+import { BackHandler, Keyboard, Pressable, View } from "react-native";
 
-import { Camera, Car, CircleAlert, Compass, MapPin } from "@/shared/ui/brand-lucide";
+import { CalendarDays, Camera, Car, CircleAlert, Compass, MapPin } from "@/shared/ui/brand-lucide";
 import { useSession } from "@/features/auth/session/session-provider";
 import { useOpenedBy, usePageOpener } from "@/features/shell/page-opener";
+import { errorMessage } from "@/shared/api/errors";
 import { useApi } from "@/shared/api/use-api";
+import { withImageForm } from "@/shared/files/upload-part";
+import { useResource } from "@/shared/hooks/use-resource";
+import { randomUUID } from "@/shared/operations/operation-id";
 import { useLocalDraft } from "@/shared/storage/use-local-draft";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { Button, Callout, Card, Chip, DateTimeField, FlyIn, Heading, IconButton, LinkText, Screen, Sheet, Text, TextField, toast, useRiseArrival } from "@/shared/ui";
+import { Button, Callout, Card, Chip, FlyIn, Heading, IconButton, LinkText, ResourceState, Screen, Sheet, Text, TextField, toast, useRiseArrival } from "@/shared/ui";
 import { photos } from "@/shared/ui/brand";
 import { Disclosure } from "@/shared/ui/disclosure";
 import { MoneyField } from "@/shared/ui/money-field";
 import { cn } from "@/shared/ui/cn";
+import { Press } from "@/shared/ui/press";
 import { coverBody, coverProblem } from "../components/trip-cover";
+import { TripDatesSheet } from "../components/trip-dates-sheet";
 import { useCreateTripRequest } from "../hooks/use-create-trip-request";
+import { copiedTripId, copyOf, copyPlan, moveDay, sampleDays, sampleSource, tripLength, tripSource } from "../model/copy-plan";
+import { rangeLabel } from "../model/date-drag";
 import { emptyCreateDraft, isCreateDraft, money, moneyLabel, type CreateDraft } from "../model/local-parity";
+import { isSampleId, sampleIds, sampleTrip } from "../model/sample-trips";
 import { TIMEZONES } from "../model/timezones";
 import { coverPhoto } from "../model/trip-display";
-import { localTimestamp, parseDate } from "../utils";
+import type { Trip } from "../types";
+import { calendarLabel, localTimestamp, parseDate } from "../utils";
 
 const DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh";
 const DESTINATIONS = ["Đà Lạt", "Đà Nẵng", "Hội An", "Phú Quốc", "Hà Giang", "Ninh Bình", "Hạ Long", "Huế"];
@@ -38,7 +48,37 @@ const STYLES: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "party", label: "Vui chơi", icon: PartyPopper },
 ];
 
+/** `copy` names a trip to duplicate; otherwise the form starts blank, from a draft or from an idea. */
 export default function CreateTripScreen() {
+  const { copy } = useLocalSearchParams<{ copy?: string }>();
+  return copy ? <CopyTripScreen id={copy} /> : <NewTripScreen />;
+}
+
+function CopyTripScreen({ id }: { id: string }) {
+  const api = useApi();
+  const { profile } = useSession();
+  const draft = useLocalDraft("copy-trip", id, isCreateDraft);
+  const resource = useResource(useCallback((signal: AbortSignal) => api.trips.get(id, signal), [api, id]));
+  const trip = resource.data;
+  if (!trip || !draft.ready)
+    return (
+      <Screen>
+        <Header title="Nhân bản chuyến đi" />
+        <ResourceState loading={resource.loading} error={resource.error} hasData={!!trip} onRetry={() => void resource.reload()} />
+      </Screen>
+    );
+  const initial: CreateDraft = {
+    ...emptyCreateDraft,
+    name: `${trip.name.slice(0, 180)} (bản sao)`,
+    description: (trip.description ?? "").slice(0, 4700),
+    budget: trip.budget_amount ?? "",
+    timezone: trip.timezone,
+    template: copyOf(trip.id),
+  };
+  return <CreateTripForm key={`${profile?.id}:${id}`} initial={initial} draft={draft} original={trip} />;
+}
+
+function NewTripScreen() {
   const { idea, start, end } = useLocalSearchParams<{ idea?: string; start?: string; end?: string }>();
   const { profile } = useSession();
   const draft = useLocalDraft("new-trip", "create", isCreateDraft);
@@ -53,7 +93,7 @@ export default function CreateTripScreen() {
   return <CreateTripForm key={profile?.id} initial={draft.value ?? { ...emptyCreateDraft, name: idea ?? "", start: start ?? "", end: end ?? "" }} draft={draft} />;
 }
 
-function Header() {
+function Header({ title = "Chuyến đi mới" }: { title?: string }) {
   const viaPlus = useOpenedBy("plus");
   const { close } = usePageOpener();
   const leave = useCallback(() => {
@@ -73,7 +113,7 @@ function Header() {
     <View className="min-h-12 flex-row items-center gap-3">
       <IconButton icon={X} label="Đóng" onPress={leave} />
       <Text weight="extrabold" size="lg" className="flex-1 text-center text-ink">
-        Chuyến đi mới
+        {title}
       </Text>
       <View className="w-11" />
     </View>
@@ -89,7 +129,7 @@ function SectionTitle({ title, hint }: { title: string; hint?: string }) {
   );
 }
 
-function CreateTripForm({ initial, draft }: { initial: CreateDraft; draft: ReturnType<typeof useLocalDraft<CreateDraft>> }) {
+function CreateTripForm({ initial, draft, original }: { initial: CreateDraft; draft: ReturnType<typeof useLocalDraft<CreateDraft>>; original?: Trip }) {
   const api = useApi();
   const { colors } = useTheme();
   const command = useCreateTripRequest();
@@ -100,13 +140,22 @@ function CreateTripForm({ initial, draft }: { initial: CreateDraft; draft: Retur
   const [cover, setCover] = useState<ImagePicker.ImagePickerAsset>();
   const [picking, setPicking] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [copyError, setCopyError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
+  const [datesOpen, setDatesOpen] = useState(false);
   const [timezoneOpen, setTimezoneOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
-  const busy = !command.ready || command.busy || draft.busy || !!command.pending || uploading;
+  const busy = !command.ready || command.busy || draft.busy || !!command.pending || uploading || copying;
 
+  const first = parseDate(form.start);
+  const last = parseDate(form.end);
+  const datesLabel = first && last ? rangeLabel(first, last) : "";
   const timezone = form.timezone ?? DEFAULT_TIMEZONE;
   const timezoneLabel = TIMEZONES.find((item) => item.value === timezone)?.label ?? timezone;
+  const sample = isSampleId(form.template) ? sampleTrip(form.template) : undefined;
+  // A copied itinerary needs at least as many days as it plans.
+  const planned = original ? tripLength(original) : sampleDays(form.template);
   const styleKeys = form.style.split(",").filter(Boolean);
   const memberCount = Math.max(1, Number(form.members) || 1);
   const budgetValue = money(form.budget);
@@ -120,6 +169,19 @@ function CreateTripForm({ initial, draft }: { initial: CreateDraft; draft: Retur
     setValidation(undefined);
   };
 
+  /** A sample brings its days and, while the trip has no name of its own, its name. */
+  function pickSample(template: string) {
+    if (busy) return;
+    const days = sampleDays(template);
+    setForm((old) => {
+      const name = !old.name.trim() || old.name === sample?.title ? (isSampleId(template) ? sampleTrip(template).title : "") : old.name;
+      const from = parseDate(old.start), to = parseDate(old.end);
+      const needed = from && days ? moveDay(from, days - 1) : undefined;
+      return { ...old, template, name, ...(needed && (!to || to < needed) ? { end: calendarLabel(needed) } : {}) };
+    });
+    setValidation(undefined);
+  }
+
   function validate() {
     const name = form.name.trim();
     if (!name || name.length > 200) return void setValidation("Đặt tên cho chuyến đi (tối đa 200 ký tự).");
@@ -127,9 +189,11 @@ function CreateTripForm({ initial, draft }: { initial: CreateDraft; draft: Retur
       last = parseDate(form.end);
     if (!first || !last) return void setValidation("Chọn ngày đi và ngày về.");
     if (last < first) return void setValidation("Ngày về cần bằng hoặc sau ngày đi.");
+    if (planned && last < moveDay(first, planned - 1)) return void setValidation(`Cần ít nhất ${planned} ngày để chép đủ lịch trình.`);
     if (form.budget && !budgetValue) return void setValidation("Ngân sách là số tiền VND lớn hơn 0, tối đa 12 chữ số.");
     const startAt = localTimestamp(first, "00:00", timezone),
-      endAt = localTimestamp(last, "23:59", timezone);
+      // A trip made on the web runs to midnight; its copy must hold activities up to then too.
+      endAt = original ? localTimestamp(moveDay(last, 1), "00:00", timezone) : localTimestamp(last, "23:59", timezone);
     if (!startAt || !endAt) return void setValidation("Múi giờ chưa hợp lệ. Hãy chọn lại múi giờ của chuyến đi.");
     return { name, start_at: startAt, end_at: endAt, timezone };
   }
@@ -147,14 +211,43 @@ function CreateTripForm({ initial, draft }: { initial: CreateDraft; draft: Retur
       .slice(0, 5000);
     setSubmitting(true);
     try {
-      const tripId = await command.start({ ...info, ...(description ? { description } : {}), ...(budgetValue ? { budget_amount: String(budgetValue) } : {}) });
-      if (tripId) await finish(tripId);
+      const tripId = await command.start({ ...info, ...(description ? { description } : {}), ...(budgetValue ? { budget_amount: String(budgetValue) } : {}) }, form.template);
+      if (tripId) await finish(tripId, form.template);
     } finally {
       setSubmitting(false);
     }
   }
 
-  async function finish(tripId: string) {
+  /** Continues where an earlier attempt stopped; false when something is still missing. */
+  async function copyInto(tripId: string, template: string) {
+    setCopying(true);
+    setCopyError(undefined);
+    try {
+      const from = copiedTripId(template);
+      const target = await api.trips.get(tripId);
+      const source = from ? tripSource(...(await Promise.all([api.trips.get(from), api.trips.plan(from)]))) : sampleSource(template);
+      if (!source) return true;
+      await copyPlan(api.trips, target, source, randomUUID, async (dressCodeId) => {
+        const photo = await api.trips.dressCodeImage(from!, dressCodeId);
+        return (await withImageForm(photo, (body) => api.trips.uploadDressCodeImage(tripId, body))).image_id;
+      });
+      // The old cover is a nicety: the trip is complete without it.
+      if (from && !cover && !target.cover_image_available)
+        await api.trips
+          .get(from)
+          .then(async (old) => old.cover_image_available && withImageForm(await api.trips.cover(from), (body) => api.trips.uploadCover(tripId, body)))
+          .catch(() => undefined);
+      return true;
+    } catch (cause) {
+      setCopyError(errorMessage(cause));
+      return false;
+    } finally {
+      setCopying(false);
+    }
+  }
+
+  async function finish(tripId: string, template?: string) {
+    if (template && template !== "blank" && !(await copyInto(tripId, template))) return;
     // The trip exists already; a failed cover upload must never block opening it.
     let coverFailed = false;
     if (cover) {
@@ -206,13 +299,18 @@ function CreateTripForm({ initial, draft }: { initial: CreateDraft; draft: Retur
     return (
       <Screen>
         <Header />
-        <Heading>{pending?.tripId ? "Chuyến đi đã được tạo" : "Tiếp tục yêu cầu tạo chuyến đi"}</Heading>
+        <Heading>{pending?.tripId && pending.template ? "Đã tạo chuyến, chưa chép xong lịch trình" : pending?.tripId ? "Chuyến đi đã được tạo" : "Tiếp tục yêu cầu tạo chuyến đi"}</Heading>
         {command.error && (
           <Callout icon={CircleAlert} tone="danger" live>
             {command.error}
           </Callout>
         )}
         {validation && <Callout tone="warning">{validation}</Callout>}
+        {copyError && (
+          <Callout icon={CircleAlert} tone="danger" live>
+            {copyError}
+          </Callout>
+        )}
         {!command.ready ? (
           <Button label="Thử đọc lại yêu cầu" loading={command.busy} onPress={() => void command.load()} />
         ) : (
@@ -221,18 +319,19 @@ function CreateTripForm({ initial, draft }: { initial: CreateDraft; draft: Retur
               {pending!.input.name}
             </Text>
             <Text tone="muted">
-              {pending!.tripId ? "Yêu cầu đã hoàn tất. Mở chuyến đi để tiếp tục." : "Yêu cầu trước chưa có kết quả. Gửi lại đúng yêu cầu này để kiểm tra; app sẽ không tạo chuyến đi trùng."}
+              {pending!.tripId && pending!.template ? "Các mục đã chép vẫn còn trong chuyến. Chép tiếp chỉ thêm phần còn thiếu, không tạo trùng." : pending!.tripId ? "Yêu cầu đã hoàn tất. Mở chuyến đi để tiếp tục." : "Yêu cầu trước chưa có kết quả. Gửi lại đúng yêu cầu này để kiểm tra; app sẽ không tạo chuyến đi trùng."}
             </Text>
             <Button
-              label={pending!.tripId ? "Mở chuyến đi" : "Gửi lại yêu cầu đã lưu"}
-              loading={command.busy || draft.busy || uploading}
+              label={pending!.tripId ? (pending!.template ? "Chép tiếp" : "Mở chuyến đi") : "Gửi lại yêu cầu đã lưu"}
+              loading={command.busy || draft.busy || uploading || copying}
               onPress={() =>
                 void (async () => {
                   const tripId = await command.retry();
-                  if (tripId) await finish(tripId);
+                  if (tripId) await finish(tripId, pending!.template);
                 })()
               }
             />
+            {!!pending!.tripId && !!pending!.template && <Button label="Mở chuyến đi" variant="outline" disabled={command.busy || draft.busy || uploading || copying} onPress={() => void finish(pending!.tripId!)} />}
           </Card>
         )}
       </Screen>
@@ -245,15 +344,20 @@ function CreateTripForm({ initial, draft }: { initial: CreateDraft; draft: Retur
       arrival={viaPlus ? arrival : undefined}
       footer={
         <>
-          <Button label={uploading ? "Đang tải ảnh bìa…" : "Tạo chuyến đi"} icon={ArrowRight} loading={command.busy || uploading} disabled={busy || picking} onPress={() => void submit()} />
-          <View className="flex-row justify-center gap-6">
+          <Button label={copying ? "Đang chép lịch trình…" : uploading ? "Đang tải ảnh bìa…" : original ? "Nhân bản" : "Tạo chuyến đi"} icon={ArrowRight} loading={command.busy || uploading || copying} disabled={busy || picking} onPress={() => void submit()} />
+          {!original && <View className="flex-row justify-center gap-6">
             <LinkText label="Lưu nháp" disabled={busy || picking} onPress={() => void draft.save(form).then((ok) => ok && toast.pill("Đã lưu bản nháp trên thiết bị"))} />
             {hasDraft && <LinkText label="Bỏ nháp" disabled={busy || picking} onPress={() => setDiscardOpen(true)} />}
-          </View>
+          </View>}
         </>
       }
     >
-      <Header />
+      <Header title={original && "Nhân bản chuyến đi"} />
+      {original && (
+        <Callout tone="primary">
+          {`Chép lịch trình, địa điểm, hành lý và trang phục từ “${original.name}”. Thành viên, quỹ, mục đã đánh dấu xong, lời nhắc và bình chọn không được chép. Chọn ngày đi mới, mọi ngày tự dời theo.`}
+        </Callout>
+      )}
 
       {/* Cover: the destination photo until the user picks their own. */}
       <FlyIn>
@@ -268,18 +372,18 @@ function CreateTripForm({ initial, draft }: { initial: CreateDraft; draft: Retur
                 {form.start && form.end ? `${form.start} → ${form.end}` : "Chọn ngày để bắt đầu"}
               </Text>
             </View>
-            <Pressable
+            <Press
               accessibilityRole="button"
               accessibilityLabel={cover ? "Đổi ảnh bìa" : "Chọn ảnh bìa (JPG/PNG, tối đa 5 MB)"}
               disabled={busy || picking}
               onPress={() => void chooseCover()}
-              className="h-10 flex-row items-center gap-2 rounded-full bg-white px-4 active:opacity-80"
+              face="h-10 flex-row items-center gap-2 rounded-full bg-white px-4"
             >
               <Camera size={16} color={colors.ink} />
               <Text size="sm" weight="semibold" className="text-ink">
                 {picking ? "Đang mở…" : cover ? "Đổi ảnh" : "Ảnh bìa"}
               </Text>
-            </Pressable>
+            </Press>
           </View>
           {cover && (
             <View className="absolute right-3 top-3">
@@ -302,33 +406,44 @@ function CreateTripForm({ initial, draft }: { initial: CreateDraft; draft: Retur
       {draft.error && <Callout tone="warning">{draft.error}</Callout>}
 
       <FlyIn>
-        <Card className="gap-3 p-4">
-          <Text weight="bold" className="text-center">
-            Ngày đi
-          </Text>
-          <View className="flex-row items-end gap-3">
-            <View className="flex-1">
-              <DateTimeField
-                label="Khởi hành"
-                value={form.start}
-                disabled={busy}
-                onChange={(value) => {
-                  update("start", value);
-                  const first = parseDate(value),
-                    last = parseDate(form.end);
-                  if (first && (!last || last < first)) setForm((old) => ({ ...old, start: value, end: value }));
-                }}
-              />
-            </View>
-            <View className="pb-3.5">
-              <ArrowRight size={18} color={colors.mutedForeground} />
-            </View>
-            <View className="flex-1">
-              <DateTimeField label="Trở về" value={form.end} minimum={parseDate(form.start) ? form.start : undefined} disabled={busy} onChange={(value) => update("end", value)} />
-            </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={first && last ? `Ngày đi, ${datesLabel}` : "Ngày đi, chưa chọn"}
+          accessibilityHint="Mở lịch để chọn ngày đi và ngày về"
+          disabled={busy}
+          onPress={() => {
+            Keyboard.dismiss();
+            setDatesOpen(true);
+          }}
+          className={cn("min-h-[68px] flex-row items-center gap-3 rounded-card border border-border bg-surface px-4 py-3 active:opacity-80", busy && "opacity-50")}
+        >
+          <CalendarDays size={26} color={colors.primary} />
+          <View className="flex-1">
+            <Text size="sm" tone="muted">
+              Ngày đi
+            </Text>
+            <Text weight="semibold" tone={first && last ? undefined : "muted"}>
+              {first && last ? datesLabel : "Chọn ngày đi và ngày về"}
+            </Text>
           </View>
-        </Card>
+          <ChevronRight size={19} color={colors.mutedForeground} />
+        </Pressable>
       </FlyIn>
+
+      {!original && (
+        <FlyIn>
+          <View className="gap-3">
+            <SectionTitle title="Bắt đầu từ mẫu" hint="Có sẵn hoạt động theo ngày, chỉnh lại được sau" />
+            <View className="flex-row flex-wrap gap-2">
+              <Chip label="Chuyến trống" selected={!sample} onPress={() => pickSample("blank")} />
+              {sampleIds.map((id) => (
+                <Chip key={id} label={sampleTrip(id).title} selected={form.template === id} onPress={() => pickSample(id)} />
+              ))}
+            </View>
+            {sample && <Text size="sm" tone="muted">{`${sample.days.length} ngày · ${sample.days.flat().length} điểm dừng\n${sample.route}`}</Text>}
+          </View>
+        </FlyIn>
+      )}
 
       <FlyIn>
         <TextField label="Tên chuyến đi" icon={Tag} value={form.name} onChangeText={(value) => update("name", value)} placeholder="Ví dụ: Đà Lạt cuối tuần" maxLength={200} editable={!busy} />
@@ -412,6 +527,18 @@ function CreateTripForm({ initial, draft }: { initial: CreateDraft; draft: Retur
           Sau khi tạo, bạn có thể mời bạn đồng hành, thêm điểm đến và nhận gợi ý hành lý, trang phục.
         </Callout>
       </FlyIn>
+
+      <TripDatesSheet
+        open={datesOpen}
+        first={first && last ? first : undefined}
+        last={first && last ? last : undefined}
+        onClose={() => setDatesOpen(false)}
+        onChoose={(from, to) => {
+          const needed = planned ? moveDay(from, planned - 1) : to;
+          update("start", calendarLabel(from));
+          update("end", calendarLabel(to < needed ? needed : to));
+        }}
+      />
 
       <Sheet open={timezoneOpen} onClose={() => setTimezoneOpen(false)} title="Múi giờ chuyến đi">
         <View className="flex-row flex-wrap gap-2">

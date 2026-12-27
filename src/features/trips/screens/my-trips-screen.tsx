@@ -1,7 +1,8 @@
 import { router } from "expo-router";
 import { Archive, ArrowDownUp, Check, ChevronDown, ChevronUp, LayoutGrid, List, Plus, X } from "lucide-react-native";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { useCallback, useEffect, useRef, useState, type PropsWithChildren } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 
 import { CircleAlert, Compass, Search } from "@/shared/ui/brand-lucide";
 import { TAB_BAR_SPACE } from "@/features/shell/tab-bar";
@@ -58,6 +59,25 @@ function EmptyTrips() {
   );
 }
 
+/** A trip that a refresh has just brought: it pops up with a ring that fades. */
+function FreshTrip({ children }: PropsWithChildren) {
+  const { colors } = useTheme();
+  const size = useSharedValue(0.92);
+  const light = useSharedValue(1);
+  useEffect(() => {
+    size.set(withSpring(1, { stiffness: 210, damping: 17, mass: 1 }));
+    light.set(withTiming(0, { duration: 1900, easing: Easing.in(Easing.quad) }));
+  }, [light, size]);
+  const pop = useAnimatedStyle(() => ({ transform: [{ scale: size.get() }] }));
+  const lit = useAnimatedStyle(() => ({ opacity: light.get() }));
+  return (
+    <Animated.View style={pop}>
+      {children}
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: 18, borderWidth: 2, borderColor: colors.primary }, lit]} />
+    </Animated.View>
+  );
+}
+
 export default function MyTripsScreen() {
   const api = useApi();
   const { colors } = useTheme();
@@ -80,6 +100,8 @@ export default function MyTripsScreen() {
   const [more, setMore] = useState(false);
   const [moreError, setMoreError] = useState<string>();
   const locked = useRef(false);
+  /** Trips brought by the last pull to refresh. */
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
 
   async function loadMore() {
     if (!resource.data?.next_cursor || locked.current || resource.loading) return;
@@ -122,7 +144,20 @@ export default function MyTripsScreen() {
   const visible = queryTrips(active, filter, query, sort);
   const count = (value: Filter) => (value === "ALL" ? active.length : active.filter((trip) => trip.lifecycle === value).length);
   const ahead = active.filter((trip) => trip.lifecycle === "UPCOMING" || trip.lifecycle === "ONGOING").length;
-  const renderTrip = (trip: Trip) => <FlyIn key={trip.id} late>{view === "card" ? <TripCard trip={trip} /> : <TripRow trip={trip} />}</FlyIn>;
+  const renderTrip = (trip: Trip) => {
+    const card = view === "card" ? <TripCard trip={trip} /> : <TripRow trip={trip} />;
+    return (
+      <FlyIn key={trip.id} late>
+        {fresh.has(trip.id) ? <FreshTrip>{card}</FreshTrip> : card}
+      </FlyIn>
+    );
+  };
+  async function refresh() {
+    const known = resource.data && new Set(items.map((trip) => trip.id));
+    setMoreError(undefined);
+    const page = await resource.reload();
+    if (page && known) setFresh(new Set(page.items.filter((trip) => !known.has(trip.id)).map((trip) => trip.id)));
+  }
 
   return (
     <Screen
@@ -130,10 +165,7 @@ export default function MyTripsScreen() {
       bottomInset={TAB_BAR_SPACE}
       arrival={arrival}
       refreshing={resource.loading && !!resource.data}
-      onRefresh={() => {
-        setMoreError(undefined);
-        void resource.reload();
-      }}
+      onRefresh={refresh}
     >
       <FlyIn>
         <View className="flex-row items-end gap-3">

@@ -7,12 +7,18 @@ import { CircleAlert } from "@/shared/ui/brand-lucide";
 import { useCommand } from "@/shared/hooks/use-command";
 import { Badge, Button, Callout, Card, Chip, EmptyState, Icon, IconButton, ResourceState, Screen, Segmented, Sheet, Text, TextField, TopBar, toast } from "@/shared/ui";
 import { DressReferenceImage } from "../components/dress-reference-image";
+import { DressVotes } from "../components/dress-votes";
 import { useTrip } from "../hooks/use-trip";
 import { dressCodeForm, dressCodeInput, dressDayLabel, dressScopeLabel, dressScopes, simpleGarment, DRESS_LABEL_MAX, type DressCodeForm } from "../model/dress-code";
 import { dressPalette, dressRegion, dressSuggestions, dressSuggestionText, dressWeather, dressWeatherOptions } from "../model/dress-suggestions";
 import { destinationOf } from "../model/trip-display";
 import type { DressCode, DressProposal } from "../types";
 import { sortedActivities, tripDays } from "../utils";
+
+function hasBallot(proposal: DressProposal) {
+  if (proposal.status !== "VOTING" && proposal.status !== "CLOSED") return false;
+  return "rounds" in proposal && Array.isArray(proposal.rounds) && proposal.rounds.some(round => round.status !== "CANCELLED");
+}
 
 const SCOPE_ORDER = { TRIP: 0, DAY: 1, ACTIVITY: 2 } as const;
 
@@ -30,6 +36,7 @@ export default function DressCodeScreen() {
     return api.trips.dressWorkspace(id, signal);
   }, [api, id, version]), !!plan);
   const state = workflow.data;
+  const showVotes = state && (state.proposals.some(hasBallot) || state.decisions.some(decision => decision.active));
   const command = useCommand();
   const canEdit = !!state?.permissions.can_edit && !resource.loading && !resource.error && !workflow.error && !workflow.loading;
   const reload = async () => { await Promise.all([resource.reload(), workflow.reload()]); };
@@ -75,18 +82,21 @@ export default function DressCodeScreen() {
   };
 
   return (
-    <Screen onRefresh={() => void reload()} refreshing={(resource.loading || workflow.loading) && !!data}>
+    <Screen onRefresh={reload} refreshing={(resource.loading || workflow.loading) && !!data}>
       <TopBar title="Dress code" subtitle={trip?.name} right={canEdit ? <IconButton icon={Plus} label="Thêm dress code" variant="primary" onPress={() => openNew()} /> : undefined} />
       <ResourceState loading={resource.loading} error={resource.error} hasData={!!data} onRetry={() => void resource.reload()} />
 
       {plan && <ResourceState loading={workflow.loading} error={workflow.error} hasData={!!state} onRetry={() => void workflow.reload()} />}
-      {state && !codes.length && !state.proposals.length && (
+      {data && showVotes && <DressVotes api={api} tripId={id} timezone={data.trip.timezone} plan={data.plan} />}
+      {state && !codes.length && !state.proposals.length && !showVotes && (
         <EmptyState scene="shirt" title="Cả nhóm mặc gì?" body="Thống nhất trang phục cho cả chuyến, từng ngày hay một hoạt động — để ảnh chụp chung thật đẹp.">
           {canEdit && <Button label="Thêm dress code" icon={Plus} onPress={() => openNew()} />}
         </EmptyState>
       )}
 
       {state?.proposals.map(proposal => {
+        // DressVotes already renders each poll with its choices and voting controls.
+        if (hasBallot(proposal)) return null;
         const option = simpleGarment(proposal);
         const draft = canEdit && !!option && proposal.status === "DRAFT" && !proposal.content_locked;
         const active = state.decisions.some(d => d.proposal_id === proposal.id && d.active);

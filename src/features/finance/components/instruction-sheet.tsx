@@ -2,10 +2,11 @@ import * as Clipboard from "expo-clipboard";
 import { openURL } from "expo-linking";
 import { Copy, Landmark } from "lucide-react-native";
 import { useCallback, useState } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Platform, Text, useWindowDimensions, View } from "react-native";
 
 import { CircleAlert, QrCode } from "@/shared/ui/brand-lucide";
 import { bankReturnUrl } from "@/features/payments/model/bank-return";
+import { InviteQr } from "@/features/trips/components/invite-qr";
 import { useApi } from "@/shared/api/use-api";
 import { useResource } from "@/shared/hooks/use-resource";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -14,11 +15,11 @@ import { Callout } from "@/shared/ui/callout";
 import { Disclosure } from "@/shared/ui/disclosure";
 import { ResourceState } from "@/shared/ui/resource-state";
 import { Sheet } from "@/shared/ui/sheet";
+import { Press } from "@/shared/ui/press";
 import { bankDisplayName } from "../bank-names";
-import { AUTOFILL_BANK_APPS, bankAppDeeplink, instructionQrImage } from "../extended-model";
+import { AUTOFILL_BANK_APPS, bankAppDeeplink, instructionQrPayload } from "../extended-model";
 import { money } from "../model";
 import type { PaymentInstruction } from "../types";
-import { QrImage } from "./qr-image";
 import { InfoCard } from "./sheet-parts";
 
 // The app scheme from app.json. Not createURL(): in Expo Go that is exp://<LAN IP>:<port>,
@@ -35,14 +36,15 @@ function deeplinkFor(row: PaymentInstruction, appId: string): string | undefined
 export function InstructionSheet({ contributionId, onClose, onPayos }: { contributionId: string; onClose(): void; onPayos?: () => void }) {
   const { colors } = useTheme();
   const api = useApi();
-  const [consent, setConsent] = useState(false), [failed, setFailed] = useState(false);
+  const { width } = useWindowDimensions();
+  const [consent, setConsent] = useState(false);
   const [openError, setOpenError] = useState<string>();
   const [copied, setCopied] = useState<string>();
   const resource = useResource(useCallback(async (signal: AbortSignal) => {
     const instruction = await api.finance.instruction(contributionId, signal);
     if (instruction.contribution_id !== contributionId) throw new Error("Chỉ dẫn thanh toán không hợp lệ.");
-    // The QR is rendered by the backend; show it only if it encodes exactly this instruction.
-    return { ...instruction, qr_image: instructionQrImage(instruction) };
+    // Drawn here from the payload, and only if it encodes exactly this instruction.
+    return { ...instruction, qr_payload: instructionQrPayload(instruction) };
   }, [api, contributionId]));
   const row = resource.data;
   const copy = async (value: string, done: string) => {
@@ -52,15 +54,15 @@ export function InstructionSheet({ contributionId, onClose, onPayos }: { contrib
   const apps = row ? AUTOFILL_BANK_APPS.filter((app) => deeplinkFor(row, app.id)) : [];
   const payos = !!(row && onPayos && row.online_payment_providers.includes("PAYOS"));
   const copyButton = (label: string, value: string, done: string) => (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={4}
       onPress={() => void copy(value, done)}
-      className="h-10 w-10 items-center justify-center rounded-full bg-primary-soft active:opacity-70"
+      face="h-10 w-10 items-center justify-center rounded-full bg-primary-soft"
     >
       <Copy size={17} color={colors.primary} />
-    </Pressable>
+    </Press>
   );
   return (
     <Sheet
@@ -83,14 +85,13 @@ export function InstructionSheet({ contributionId, onClose, onPayos }: { contrib
               {money(row.amount)}
             </Text>
             <View className="self-stretch rounded-[18px] border-2 border-border p-2">
-              <QrImage url={row.qr_image} onError={() => setFailed(true)} />
+              <InviteQr value={row.qr_payload} size={Math.min(280, width - 116)} label="Mã VietQR" />
             </View>
             <View className="flex-row items-center gap-1.5">
               <QrCode size={14} color={colors.mutedForeground} />
               <Text className="font-sans text-[13px] text-muted-foreground">Mở app ngân hàng, chọn Quét QR</Text>
             </View>
           </View>
-          {failed && <Callout icon={CircleAlert} tone="warning">Không hiển thị được mã QR. Dùng thông tin bên dưới để chuyển thủ công.</Callout>}
           <InfoCard
             rows={[
               { label: "Ngân hàng", value: bankDisplayName(row.bank_bin) },

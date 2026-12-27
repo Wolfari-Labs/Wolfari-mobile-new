@@ -53,7 +53,7 @@ export function FundManageScreen() {
   const go = (next: Section) => router.push({ pathname: "/trip/[id]/fund-manage", params: { id: resource.id, section: next } });
   return (
     <>
-      <Screen refreshing={ws.fundResource.loading && !!fund} onRefresh={() => void ws.reload()}>
+      <Screen refreshing={ws.fundResource.loading && !!fund} onRefresh={ws.reload}>
         <TopBar title={section ? SECTIONS[section].title : "Quản lý quỹ"} subtitle={trip?.name} />
         <ResourceState loading={resource.loading} error={resource.error} hasData={!!trip} onRetry={() => void resource.reload()} />
         {trip && <OperationBanner operation={ws.operation} onFinish={ws.finish} finishLabel="Tải lại quỹ" />}

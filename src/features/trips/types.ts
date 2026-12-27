@@ -28,7 +28,7 @@ export type Activity = {
   position: number; status: "TODO" | "COMPLETED"; source: string; plan_version: number;
 };
 export type ActivityInput = { title: string; activity_type: string; description?: string | null; public_description?: string | null; starts_at?: string | null; ends_at?: string | null; scheduled_date?: string | null; selected_location_id?: string | null; position: number; expected_plan_version: number };
-export type SelectedLocation = { id: string; name: string; address: string | null; latitude: string | null; longitude: string | null; provider_place_id?: string | null; source: string; metadata?: { attribution?: { text: string; url: string }[] | string } };
+export type SelectedLocation = { id: string; name: string; address: string | null; latitude: string | null; longitude: string | null; provider_place_id?: string | null; source: string; plan_version?: number; metadata?: { attribution?: { text: string; url: string }[] | string } };
 export type PackingItem = { id: string; name: string; quantity: string; unit: string | null; note: string | null; category: string | null; assigned_member_id: string | null; due_at: string | null; status: "TODO" | "COMPLETED"; completed_by_user_id?: string | null; plan_version?: number };
 export type PackingInput = Pick<PackingItem, "name" | "quantity" | "unit" | "note" | "category" | "assigned_member_id" | "due_at"> & { expected_plan_version: number };
 export type DressCode = { id: string; scope_type: "TRIP" | "DAY" | "ACTIVITY"; plan_date: string | null; activity_id: string | null; label: string; description: string | null; plan_version?: number; reference_image_available?: boolean };
@@ -59,7 +59,7 @@ export type DressCodeInput = {
 };
 export type Plan = { trip_id: string; plan_version: number; export_revision: number; activities: Activity[]; selected_locations: SelectedLocation[]; dress_codes: DressCode[]; packing_items: PackingItem[]; permissions: { can_read: boolean; can_edit: boolean; can_complete: boolean };
   /** Writers this server offers beyond activities; absent on older backends. */
-  capabilities?: { dress_codes_write?: boolean; dress_code_images_write?: boolean; packing_write?: boolean; locations_write?: boolean } };
+  capabilities?: { dress_codes_write?: boolean; dress_code_images_write?: boolean; packing_write?: boolean; locations_write?: boolean; locations_reorder?: boolean } };
 /** max_uses > 1 is a group link (one code for several people); older servers omit both counts. */
 export type Invitation = { id: string; trip_id: string; invitation_type: "EMAIL" | "LINK"; email: string | null; status: "PENDING" | "ACCEPTED" | "DECLINED" | "REVOKED" | "EXPIRED"; version: number; expires_at: string; resolved_at: string | null; code_hint?: string | null; invited_by_user_id?: string | null; max_uses?: number; use_count?: number };
 /** join_code (XXXX-XXXX) and share_link (web page …/invitations#code=…) are returned once, at creation. */

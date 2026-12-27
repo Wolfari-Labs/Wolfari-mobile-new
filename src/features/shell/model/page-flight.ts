@@ -24,13 +24,18 @@ export function part(p: number, a: number, b: number) {
   "worklet";
   return clamp((p - a) / (b - a));
 }
-function easeInOut(t: number) {
+export function easeInOut(t: number) {
   "worklet";
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
-function easeOut(t: number) {
+export function easeOut(t: number) {
   "worklet";
   return 1 - Math.pow(1 - t, 3);
+}
+/** Passes its goal by a little, then settles. */
+export function easeBack(t: number) {
+  "worklet";
+  return 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2);
 }
 
 type Curve = readonly [Point, Point, Point];

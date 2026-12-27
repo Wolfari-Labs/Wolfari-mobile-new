@@ -112,7 +112,7 @@ export function TripBarHost({ id, children }: PropsWithChildren<{ id: string }>)
               <PlaneTabs
                 tabs={SECTIONS}
                 index={index}
-                labelSize="text-[10.5px]"
+                labelSize="text-[11px]"
                 onSelect={(to) => switchTripSection(id, SECTIONS[index].key, SECTIONS[to].key)}
               />
             </Animated.View>

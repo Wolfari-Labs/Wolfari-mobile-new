@@ -11,10 +11,10 @@ import { activityTimeLabel } from "../utils";
 /** The numbered place a stop belongs to: same number as its pin on the map. */
 export type StopPlace = { number: number; name: string };
 
-export function PlaceNumber({ number, size = 16 }: { number: number; size?: number }) {
+export function PlaceNumber({ number, size = 18 }: { number: number; size?: number }) {
   return (
     <View style={{ width: size, height: size }} className="items-center justify-center rounded-full bg-primary">
-      <Text style={{ fontSize: size * 0.56 }} className="font-sans-extrabold text-primary-foreground">
+      <Text style={{ fontSize: Math.max(11, size * 0.56) }} className="font-sans-extrabold text-primary-foreground">
         {number}
       </Text>
     </View>
@@ -53,7 +53,7 @@ export function ActivityTime({ label, tone = "default" }: { label: string; tone?
       className={cn(
         "w-11 pt-0.5 font-sans-bold text-[12px] leading-[16px]",
         tone === "default" && "text-muted-foreground",
-        tone === "untimed" && "text-[10.5px] text-muted-foreground",
+        tone === "untimed" && "text-[11px] text-muted-foreground",
         tone === "changed" && "text-success",
         tone === "cleared" && "text-warning line-through",
       )}

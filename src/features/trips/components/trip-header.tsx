@@ -1,13 +1,14 @@
 import { router } from "expo-router";
 import { ChevronLeft, Ellipsis, UserPlus } from "lucide-react-native";
 import type { ReactNode } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 
 import { CalendarDays } from "@/shared/ui/brand-lucide";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { IconButton } from "@/shared/ui";
 import { cn } from "@/shared/ui/cn";
+import { Press } from "@/shared/ui/press";
 import { shortRange, statusLook } from "../model/trip-display";
 import type { Plan, Trip } from "../types";
 import { activityDay, tripDays } from "../utils";
@@ -65,15 +66,15 @@ export function TripHeader({ trip, plan }: { trip: Trip; plan: Plan }) {
         <Text accessibilityRole="header" numberOfLines={1} className="flex-1 font-sans-extrabold text-[19px] tracking-[-0.4px] text-ink">
           {trip.name}
         </Text>
-        <Pressable
+        <Press
           accessibilityRole="button"
           accessibilityLabel="Mời bạn đồng hành"
           onPress={() => router.push({ pathname: "/trip/[id]/invite", params: { id: trip.id } })}
-          className="h-9 flex-row items-center gap-1.5 rounded-full bg-primary px-3 active:opacity-85"
+          face="h-9 flex-row items-center gap-1.5 rounded-full bg-primary px-3"
         >
           <UserPlus size={16} color={colors.primaryForeground} />
           <Text className="font-sans-semibold text-[14px] text-primary-foreground">Mời</Text>
-        </Pressable>
+        </Press>
         <IconButton icon={Ellipsis} label="Cài đặt chuyến đi" variant="ghost" size={36} onPress={() => router.push({ pathname: "/trip/[id]/settings", params: { id: trip.id } })} />
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-mx-5" contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}>

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import { useSession } from "@/features/auth/session/session-provider";
+import { createDressVotesApi } from "@/features/trips/api/dress-votes.api";
 import { createTripsApi } from "@/features/trips/api/trips.api";
 import { createAccountApi } from "@/features/auth/api/account.api";
 import { createFinanceApi } from "@/features/finance/api";
@@ -15,6 +16,6 @@ export function useApi() {
   const userId = profile?.id;
   return useMemo(() => {
     const client = createAuthenticatedClient(apiClient, { getAccessToken, refreshAccessToken, getSessionSnapshot }, userId);
-    return { ...client, trips: createTripsApi(client), account: createAccountApi(client), finance: createFinanceApi(client), payments: createPaymentsApi(client), priceWatch: createPriceWatchApi(client), notifications: createNotificationsApi(client) };
+    return { ...client, trips: createTripsApi(client), dressVotes: createDressVotesApi(client), account: createAccountApi(client), finance: createFinanceApi(client), payments: createPaymentsApi(client), priceWatch: createPriceWatchApi(client), notifications: createNotificationsApi(client) };
   }, [getAccessToken, refreshAccessToken, getSessionSnapshot, userId]);
 }

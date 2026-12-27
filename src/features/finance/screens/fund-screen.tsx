@@ -11,7 +11,6 @@ import type { Trip } from "@/features/trips/types";
 import { useApi } from "@/shared/api/use-api";
 import { useResource } from "@/shared/hooks/use-resource";
 import { OperationBanner } from "@/shared/operations/operation-banner";
-import { useAccessibilityPreferences } from "@/shared/hooks/use-accessibility-preferences";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { FlyIn } from "@/shared/ui/arrival";
 import { Badge, TONES, type Tone } from "@/shared/ui/badge";
@@ -43,7 +42,7 @@ export function FundScreen() {
   const ws = useFundWorkspace(resource.data?.trip, resource.id);
   return (
     <>
-      <TripPage resource={resource} section="fund" ready={ws.fundResource.data !== undefined} onRefresh={() => void Promise.all([resource.reload(), ws.reload()])}>
+      <TripPage resource={resource} section="fund" ready={ws.fundResource.data !== undefined} onRefresh={() => Promise.all([resource.reload(), ws.reload()])}>
         {({ trip }) => <FundBody ws={ws} trip={trip} />}
       </TripPage>
       {ws.sheets}
@@ -100,7 +99,6 @@ function OpenFund({ ws, fund, trip }: { ws: FundWorkspace; fund: Fund; trip: Tri
   const ratio = budget && spent ? Math.min(1, Number((BigInt(spent) * 1000n) / budget) / 1000) : 0;
   // The water is full at the budget, or without one at the most the fund has held.
   const waterFull = budget ? Number(budget) : Math.max(Number(contributed ?? 0), Number(fund.current_balance));
-  const { reduceMotion } = useAccessibilityPreferences();
   const recorder = ws.members.data?.find((member) => member.user_id === userId)?.display_name || ws.who(userId);
   const addExpense = () => { setTab("expenses"); ws.open(expenseForm(fund, trip.timezone, recorder)); };
   const createRound = owner && writable && eligible && ws.members.data
@@ -162,7 +160,6 @@ function OpenFund({ ws, fund, trip }: { ws: FundWorkspace; fund: Fund; trip: Tri
             <Figure label="Đã chi" value={spent} tone="primary" />
           </View>
           {records.error && <Button label="Tải lại thu chi" size="sm" variant="outline" onPress={() => void records.reload()} />}
-          {!reduceMotion && <Text className="text-center font-sans-medium text-[11px] text-muted-foreground">Vuốt ngang thẻ để nước sóng sánh</Text>}
           </>
           )}
         </WaterCard>

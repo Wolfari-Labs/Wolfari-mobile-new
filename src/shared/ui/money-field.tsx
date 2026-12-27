@@ -1,9 +1,10 @@
 import type { ComponentProps } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 
 import { cn } from "./cn";
 import { TextField } from "./field";
 import { groupMoney, moneyDigits, moneyWords } from "./money-input";
+import { Press } from "./press";
 
 type Props = Omit<ComponentProps<typeof TextField>, "keyboardType" | "maxLength" | "value" | "onChangeText"> & {
   value: string;
@@ -44,17 +45,17 @@ export function MoneyField({ value, onChangeText, maxDigits = 19, placeholder = 
           {presets.map((preset) => {
             const on = value === preset.value;
             return (
-              <Pressable
+              <Press
                 key={preset.value}
                 accessibilityRole="button"
                 accessibilityLabel={`Điền ${preset.label}`}
                 accessibilityState={{ selected: on, disabled: !editable }}
                 disabled={!editable}
                 onPress={() => onChangeText(preset.value)}
-                className={cn("h-8 justify-center rounded-full border px-3 active:opacity-70", on ? "border-primary bg-primary-soft" : "border-border bg-surface")}
+                face={cn("h-8 justify-center rounded-full border px-3", on ? "border-primary bg-primary-soft" : "border-border bg-surface")}
               >
                 <Text className={cn("font-sans-semibold text-[13px]", on ? "text-primary" : "text-foreground")}>{preset.label}</Text>
-              </Pressable>
+              </Press>
             );
           })}
         </View>

@@ -21,21 +21,29 @@ export function primeTrip(api: Api, id: string) {
   primed = { api, id, at: Date.now(), data };
 }
 
+/** The trip as the page before this one has it, so the next page can show it at once. */
+export function handTrip(api: Api, id: string, data: Awaited<ReturnType<typeof readTrip>>) {
+  primed = { api, id, at: Date.now(), data: Promise.resolve(data) };
+}
+
 function takePrimed(api: Api, id: string) {
   const ready = primed;
   primed = undefined;
   return ready && ready.api === api && ready.id === id && Date.now() - ready.at < 5000 ? ready.data : undefined;
 }
 
-/** `paused` stops background refresh while another editor on the screen owns the plan. */
-export function useTrip(paused = false) {
+/**
+ * `paused` stops background refresh while another editor on the screen owns the plan. `stayRef`: see
+ * `useResource`.
+ */
+export function useTrip(paused = false, stayRef?: { current: boolean }) {
   const { id } = useLocalSearchParams<{ id: string }>();
   const api = useApi();
   const resource = useResource(useCallback(async (signal: AbortSignal) => {
     if (!id || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) throw new Error("Liên kết chuyến đi không hợp lệ.");
     const early = await takePrimed(api, id)?.catch(() => undefined);
     return early ?? readTrip(api, id, signal);
-  }, [api, id]));
+  }, [api, id]), true, stayRef);
   const refresh = resource.refresh;
   useLiveVersion({
     known: resource.data?.plan.plan_version,

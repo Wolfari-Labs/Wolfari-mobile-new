@@ -1,8 +1,10 @@
-import type { ApiClient } from "../../../shared/api/api-client";
+import { ApiError, type ApiClient } from "../../../shared/api/api-client.ts";
+import { isVisitPreview, type VisitPreview, type VisitRequest } from "../model/visit-order.ts";
 import type {
   Activity,
   ActivityInput,
   CreateTrip,
+  DressCode,
   DressWorkspace,
   DressCodeInput,
   Invitation,
@@ -54,6 +56,10 @@ export function createTripsApi(client: ApiClient) {
     },
     saveLocation: (tripId: string, input: { name: string; address: string | null; latitude: string | null; longitude: string | null; attribution: { text: string; url: string }[]; expected_plan_version: number }, key: string) =>
       client.request<SelectedLocation>(`/trips/${id(tripId)}/selected-locations`, write("POST", input, key)),
+    /** One catalogue place again, with a fresh selection token; 404 when the catalogue lacks it. */
+    place: (tripId: string, placeId: string, signal?: AbortSignal) => client.request<PoiPlace>(`/trips/${id(tripId)}/places/${id(placeId)}`, { signal }),
+    reorderLocations: (tripId: string, locationIds: string[], version: number, key: string) =>
+      client.request<{ plan_version: number }>(`/trips/${id(tripId)}/selected-locations/order`, write("PUT", { location_ids: locationIds, expected_plan_version: version }, key)),
     removeLocation: (tripId: string, locationId: string, version: number, key: string) =>
       client.request<{ deleted: boolean }>(`/trips/${id(tripId)}/selected-locations/${id(locationId)}`, write("DELETE", { expected_plan_version: version }, key)),
     get: (tripId: string, signal?: AbortSignal) =>
@@ -155,6 +161,15 @@ export function createTripsApi(client: ApiClient) {
           key,
         ),
       ),
+    // Only for copying older plan entries when the target advertises dress_codes_write.
+    copyPlanDressCode: (
+      tripId: string,
+      input: Pick<DressCode, "scope_type" | "plan_date" | "activity_id" | "label" | "description"> & {
+        reference_image_id?: string;
+        expected_plan_version: number;
+      },
+      key: string,
+    ) => client.request<DressCode>(`/trips/${id(tripId)}/dress-codes`, write("POST", input, key)),
     dressWorkspace: (tripId: string, signal?: AbortSignal) =>
       client.request<DressWorkspace>(`/trips/${id(tripId)}/dresscode?schema_version=2`, { signal }),
     saveDressCode: (
@@ -195,6 +210,9 @@ export function createTripsApi(client: ApiClient) {
       ),
     savePacking: (tripId: string, itemId: string | undefined, input: PackingInput, key: string) =>
       client.request<PackingItem>(`/trips/${id(tripId)}/packing-items${itemId ? `/${id(itemId)}` : ""}`, write(itemId ? "PATCH" : "POST", input, key)),
+    /** All of them or none; at most 50 at a time. */
+    savePackingBatch: (tripId: string, items: Omit<PackingInput, "expected_plan_version">[], version: number, key: string) =>
+      client.request<{ plan_version: number }>(`/trips/${id(tripId)}/packing-items/batch`, write("POST", { items, expected_plan_version: version }, key)),
     removePacking: (tripId: string, itemId: string, version: number, key: string) =>
       client.request<{ plan_version: number }>(`/trips/${id(tripId)}/packing-items/${id(itemId)}`, write("DELETE", { expected_plan_version: version }, key)),
     completePacking: (tripId: string, item: PackingItem, version: number, key: string) =>
@@ -309,6 +327,17 @@ export function createTripsApi(client: ApiClient) {
       client.request<Recommendation>(`/trips/${id(tripId)}/recommendations`, { method: "POST", body: input, signal }),
     applyRecommendation: (recommendationId: string, input: { item_ids: string[]; expected_plan_version: number }, key: string) =>
       client.request<Recommendation>(`/recommendations/${id(recommendationId)}/apply`, write("POST", input, key)),
+    /** Reads only. The search can take longer than an ordinary request. */
+    previewVisitOrder: async (tripId: string, input: VisitRequest, signal?: AbortSignal) => {
+      const value = await client.request<VisitPreview>(`/trips/${id(tripId)}/recommendations/route-order`, { method: "POST", body: input, signal, timeoutMs: 60_000 });
+      if (!isVisitPreview(value, tripId, input)) throw new ApiError("INVALID_RESPONSE", "Unexpected visit order response");
+      return value;
+    },
+    applyVisitOrder: async (recommendationId: string, input: { item_ids: string[]; expected_plan_version: number }, key: string) => {
+      const value = await client.request<VisitPreview>(`/recommendations/${id(recommendationId)}/apply`, write("POST", input, key));
+      if (value?.type !== "ROUTE_ORDER" || value.status !== "APPLIED") throw new ApiError("INVALID_RESPONSE", "Unexpected visit order receipt");
+      return value;
+    },
     ignoreRecommendation: (recommendationId: string) =>
       client.request<Recommendation>(`/recommendations/${id(recommendationId)}/ignore`, { method: "POST", body: {} }),
     searchPlaces: (tripId: string, q: string, signal?: AbortSignal) =>

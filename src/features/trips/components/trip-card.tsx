@@ -20,7 +20,7 @@ export function openTrip(id: string) {
 }
 
 /** Opens the trip from its card: the photo grows and the plane flies through clouds to the trip. */
-function useCardFlight(trip: Trip, { radius, plane }: { radius: number; plane: (photo: Box) => Point }) {
+export function useCardFlight(trip: Trip, { radius, plane }: { radius: number; plane: (photo: Box) => Point }) {
   const api = useApi();
   const cover = useTripCover(trip);
   const photo = useRef<ComponentRef<typeof View>>(null);
@@ -39,7 +39,7 @@ function Pill({ label, icon = false }: { label: string; icon?: boolean }) {
   return (
     <View className="h-[22px] flex-row items-center gap-1 rounded-full bg-black/40 px-2">
       {icon && <Clock size={11} color="#fff" strokeWidth={2.4} />}
-      <Text className="font-sans-bold text-[10px] uppercase tracking-[0.8px] text-white">{label}</Text>
+      <Text className="font-sans-bold text-[11px] uppercase tracking-[0.4px] text-white">{label}</Text>
     </View>
   );
 }
@@ -91,7 +91,7 @@ export function TripCard({ trip }: { trip: Trip }) {
           {facts.map(([key, value]) => (
             <View key={key} className="flex-1 gap-0.5">
               <Text className="font-sans-bold text-[13px] text-ink">{value}</Text>
-              <Text className="font-sans-bold text-[10px] uppercase tracking-[0.8px] text-muted-foreground">{key}</Text>
+              <Text className="font-sans-bold text-[11px] uppercase tracking-[0.2px] text-muted-foreground">{key}</Text>
             </View>
           ))}
         </View>

@@ -1,13 +1,15 @@
 import type { CreateTrip } from "../types";
 import { errorMessage } from "../../../shared/api/errors.ts";
+import { isTemplate } from "./copy-plan.ts";
 
-type Stored = { key: string; input: CreateTrip; tripId?: string };
+/** `template` names what to copy into the trip once it exists; it is never sent. */
+type Stored = { key: string; input: CreateTrip; tripId?: string; template?: string };
 type Storage = { get(key: string): Promise<string | null>; set(key: string, value: string): Promise<void>; remove(key: string): Promise<void> };
 type State = { ready: boolean; busy: boolean; pending?: Stored; error?: string };
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 function valid(value: Stored) {
   const input = value?.input;
-  return uuid.test(value?.key ?? "") && (!value.tripId || uuid.test(value.tripId)) && input &&
+  return uuid.test(value?.key ?? "") && (!value.tripId || uuid.test(value.tripId)) && (value.template === undefined || isTemplate(value.template)) && input &&
     typeof input.name === "string" && input.name.length > 0 && input.name.length <= 200 &&
     typeof input.timezone === "string" && typeof input.start_at === "string" && typeof input.end_at === "string" &&
     Number.isFinite(Date.parse(input.start_at)) && Date.parse(input.end_at) > Date.parse(input.start_at) &&
@@ -54,11 +56,11 @@ export function createTripRequest(storage: Storage, scope: string, newId: () => 
       })();
       return loading;
     },
-    async start(input: CreateTrip) {
+    async start(input: CreateTrip, template?: string) {
       if (!state.ready || state.busy || state.pending) return;
       update({ busy: true, error: undefined });
       try {
-        const pending = { key: newId(), input: JSON.parse(JSON.stringify(input)) as CreateTrip };
+        const pending = { key: newId(), input: JSON.parse(JSON.stringify(input)) as CreateTrip, ...(template && template !== "blank" ? { template } : {}) };
         if (!valid(pending)) throw Error("Thông tin chuyến đi chưa hợp lệ.");
         await storage.set(scope, JSON.stringify(pending));
         update({ pending });

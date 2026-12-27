@@ -104,7 +104,7 @@ function WatchWorkspace({ id, userId }: { id: string; userId: string }) {
 
   return (
     <Screen
-      onRefresh={() => void refresh()}
+      onRefresh={refresh}
       refreshing={list.loading && !!list.data}
       footer={
         selected ? (

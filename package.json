@@ -2,17 +2,26 @@
   "name": "wolfari-mobile-new",
   "main": "expo-router/entry",
   "version": "1.0.0",
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-.*"
+        ]
+      }
+    }
+  },
   "dependencies": {
     "@expo-google-fonts/be-vietnam-pro": "^0.4.1",
     "@expo-google-fonts/fraunces": "^0.4.1",
     "@expo-google-fonts/patrick-hand": "^0.4.1",
+    "@noble/hashes": "^2.5.1",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/datetimepicker": "9.2.1",
     "@shopify/react-native-skia": "2.14.0",
     "@tesseract.js-data/vie": "^1.0.0",
     "expo": "~58.1.5",
     "expo-asset": "~58.0.21",
-    "expo-blur": "~58.0.7",
     "expo-camera": "~58.0.15",
     "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.15",
@@ -31,15 +40,16 @@
     "expo-splash-screen": "~58.0.16",
     "expo-status-bar": "~58.0.6",
     "expo-system-ui": "~58.0.7",
+    "expo-web-browser": "~58.1.0",
     "leaflet": "1.9.4",
     "lucide-react-native": "^1.87.0",
+    "maplibre-gl": "5.24.1",
     "nativewind": "4.2.7",
     "qrcode-generator": "^1.4.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
     "react-native-gesture-handler": "~3.3.0",
-    "react-native-maps": "1.29.11",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.31.0",
@@ -61,7 +71,7 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "postinstall": "patch-package && node node_modules/@shopify/react-native-skia/scripts/setup-canvaskit.js public && node scripts/build-qr-name-reader.mjs",
+    "postinstall": "patch-package && node node_modules/@shopify/react-native-skia/scripts/setup-canvaskit.js public && node scripts/build-qr-name-reader.mjs && node scripts/build-trip-map.mjs",
     "setup:skia:web": "node node_modules/@shopify/react-native-skia/scripts/setup-canvaskit.js public",
     "start": "expo start",
     "start:go": "expo start --go --lan",

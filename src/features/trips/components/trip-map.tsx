@@ -1,122 +1,145 @@
-import Constants from "expo-constants";
-import { memo, useEffect, useRef, useState } from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
-import MapView, { Marker, Polyline, type MapStyleElement } from "react-native-maps";
+import { Asset } from "expo-asset";
+import { File } from "expo-file-system";
+import { openURL } from "expo-linking";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { WebView, type WebViewProps } from "react-native-webview";
 
-import { fitRegion } from "../model/place";
-import { MAP_TONES, ROUTE_COLORS, type MapPoint, type TripMapProps } from "./trip-map.types";
+import { MAP_TONES, ROUTE_COLORS, type TripMapProps } from "./trip-map.types";
 
 export type { MapPoint, MapRoute } from "./trip-map.types";
 
-const paperStyle: MapStyleElement[] = [
-  { elementType: "geometry", stylers: [{ color: "#F2EBDD" }] },
-  { featureType: "water", elementType: "geometry", stylers: [{ color: "#ADCCD1" }] },
-  { featureType: "landscape.natural", elementType: "geometry", stylers: [{ color: "#D8E6CD" }] },
-  { featureType: "road", elementType: "geometry", stylers: [{ color: "#FFFAEB" }] },
-  { elementType: "labels.text.fill", stylers: [{ color: "#61594C" }] },
-];
+// MapLibre runs without a Google Maps key on both native platforms.
+export const mapAvailable = true;
 
-/**
- * Custom marker views are bitmaps on the native map: each one re-renders only while
- * `tracksViewChanges` is on. Markers are memoised and stop tracking shortly after they
- * draw, so panning or typing never redraws dozens of pins. A selection change remounts
- * just that pin (its key changes) to draw the highlighted state.
- */
-const Pin = memo(function Pin({ point, selected, onSelect }: { point: MapPoint; selected: boolean; onSelect: (id: string) => void }) {
-  const [tracking, setTracking] = useState(true);
-  useEffect(() => {
-    const timer = setTimeout(() => setTracking(false), 500);
-    return () => clearTimeout(timer);
-  }, []);
-  const tone = MAP_TONES[point.tone === "stop" && point.label === "1" ? "start" : point.tone ?? "saved"];
-  return (
-    <Marker
-      identifier={point.id}
-      coordinate={point}
-      title={point.name}
-      onPress={() => onSelect(point.id)}
-      tracksViewChanges={tracking}
-      zIndex={selected ? 10 : point.tone === "stop" ? 5 : 1}
-    >
-      <View style={[styles.pin, { backgroundColor: tone.fill }, selected && styles.pinSelected]}>
-        <Text style={[styles.pinText, { color: tone.text }]}>{point.label ?? "•"}</Text>
-      </View>
-    </Marker>
-  );
-});
+/** The page's address. OpenStreetMap's tiles, the fallback, are refused to pages that have none. */
+const PAGE_URL = "https://wolfari.thepiece.io.vn/";
 
-// Expo Go supplies its own key. Standalone Android must not mount the native map without one.
-export const mapAvailable = Platform.OS !== "android" || Constants.expoGoConfig != null
-  || Constants.expoConfig?.extra?.androidMapsConfigured === true;
-
-export function TripMap({ points, selectedId, onSelect, route, mapType = "standard", onUserMove, fitKey, height = 300 }: TripMapProps) {
-  const map = useRef<MapView>(null);
-  const framing = useRef(false);
-  const latest = useRef({ points, route, onSelect });
-  useEffect(() => {
-    latest.current = { points, route, onSelect };
+let page: Promise<string> | undefined;
+/** `scripts/build-trip-map.mjs` makes the file; it is read once for the life of the app. */
+function loadPage() {
+  page ??= (async () => {
+    const [asset] = await Asset.loadAsync(require("../../../../assets/map/trip-map.html"));
+    if (!asset.localUri) throw Error("Map page unavailable");
+    return new File(asset.localUri).text();
+  })().catch((error) => {
+    page = undefined;
+    throw error;
   });
-  // One stable handler keeps the memoised pins from re-rendering on every parent render.
-  const [select] = useState(() => (id: string) => latest.current.onSelect(id));
+  return page;
+}
+
+/** MapLibre in a WebView, with the website's basemap: it needs no key. The browser build has its own. */
+export function TripMap({ points, selectedId, onSelect, route, mapType = "standard", onUserMove, fitKey, height = 300 }: TripMapProps) {
+  const insets = useSafeAreaInsets();
+  const view = useRef<WebView<WebViewProps>>(null);
+  const [html, setHtml] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+
   useEffect(() => {
-    const { points: current, route: line } = latest.current;
-    const frame = [...current, ...(line?.geometry ?? [])];
-    if (!frame.length) return;
-    framing.current = true;
-    map.current?.animateToRegion(fitRegion(frame), 350);
-  }, [fitKey]);
+    let active = true;
+    loadPage().then(
+      (source) => active && setHtml(source),
+      () => active && setFailed(true),
+    );
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
+
+  // Keep potentially thousands of road coordinates off the bridge on pin taps.
+  const lastRoute = useRef<string | undefined>(undefined);
+  const routeJson = useMemo(() => JSON.stringify(
+    route && route.geometry.length > 1
+      ? {
+          line: route.geometry.map((point) => [point.longitude, point.latitude]),
+          dashed: route.estimated,
+          colour: route.estimated ? ROUTE_COLORS.estimated : ROUTE_COLORS.road,
+        }
+      : null,
+  ), [route]);
+  const state = JSON.stringify({
+    pins: points.map((point) => {
+      const tone = MAP_TONES[point.tone === "stop" && point.label === "1" ? "start" : (point.tone ?? "saved")];
+      return {
+        id: point.id,
+        at: [point.longitude, point.latitude],
+        name: point.name,
+        label: point.label ?? "•",
+        fill: tone.fill,
+        text: tone.text,
+        selected: point.id === selectedId,
+        above: point.tone === "stop",
+      };
+    }),
+    look: mapType,
+    fitKey,
+    // Clear of the search bar and chips above, and of the buttons below.
+    padding: { top: insets.top + 128, bottom: 84, left: 34, right: 34 },
+  });
+  useEffect(() => {
+    if (!open || !view.current) return;
+    const change = lastRoute.current === routeJson ? "" : `,${routeJson}`;
+    view.current.injectJavaScript(`window.setTripMap(${state}${change}); true;`);
+    lastRoute.current = routeJson;
+  }, [open, state, routeJson]);
+
+  const restart = () => {
+    lastRoute.current = undefined;
+    setOpen(false);
+    setFailed(false);
+    setAttempt((value) => value + 1);
+  };
+
   return (
-    <View style={[styles.container, { height }]}>
-      <MapView
-        ref={map}
-        mapType={mapType === "paper" ? (Platform.OS === "ios" ? "mutedStandard" : "standard") : mapType}
-        customMapStyle={mapType === "paper" && Platform.OS === "android" ? paperStyle : undefined}
-        style={StyleSheet.absoluteFill}
-        initialRegion={fitRegion([...points, ...(route?.geometry ?? [])])}
-        accessibilityLabel="Bản đồ các địa điểm của hành trình"
-        toolbarEnabled={false}
-        showsPointsOfInterests={false}
-        onRegionChangeComplete={(region, details) => {
-          // Ignore the move caused by fitting the map ourselves.
-          if (framing.current || details?.isGesture === false) {
-            framing.current = false;
-            return;
-          }
-          onUserMove?.(region);
-        }}
-      >
-        {route && route.geometry.length > 1 && (
-          <Polyline
-            coordinates={route.geometry}
-            strokeWidth={5}
-            strokeColor={route.estimated ? ROUTE_COLORS.estimated : ROUTE_COLORS.road}
-            lineDashPattern={route.estimated ? [10, 8] : undefined}
-            lineCap="round"
-            lineJoin="round"
-          />
-        )}
-        {points.map((point) => {
-          const selected = point.id === selectedId;
-          return <Pin key={selected ? `${point.id}:selected` : point.id} point={point} selected={selected} onSelect={select} />;
-        })}
-      </MapView>
+    <View style={[styles.container, { height }]} accessibilityLabel="Bản đồ các địa điểm của hành trình">
+      {!!html && (
+        <WebView<WebViewProps>
+          key={attempt}
+          ref={view}
+          source={{ html, baseUrl: PAGE_URL }}
+          style={styles.page}
+          // Android: a finger on the map moves the map, not the page around it.
+          nestedScrollEnabled
+          scrollEnabled={false}
+          overScrollMode="never"
+          textZoom={100}
+          setSupportMultipleWindows={false}
+          onShouldStartLoadWithRequest={({ url }) => {
+            if (url === PAGE_URL || url === "about:blank") return true;
+            // The map's credits open in the browser.
+            if (url.startsWith("https://")) void openURL(url).catch(() => {});
+            return false;
+          }}
+          onError={() => setFailed(true)}
+          // The system may drop a page in the background: start it again.
+          onRenderProcessGone={restart}
+          onContentProcessDidTerminate={restart}
+          onMessage={({ nativeEvent }) => {
+            const message = JSON.parse(nativeEvent.data);
+            if (message.type === "open") setOpen(true);
+            else if (message.type === "ready") setFailed(false);
+            else if (message.type === "failed") setFailed(true);
+            else if (message.type === "select") onSelect(message.id);
+            else if (message.type === "move") onUserMove?.(message.region);
+          }}
+        />
+      )}
+      {failed && (
+        <Pressable accessibilityRole="button" onPress={restart} style={styles.notice}>
+          <Text style={styles.noticeText}>Chưa tải được bản đồ. Chạm để thử lại</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { overflow: "hidden", backgroundColor: "#e1f2ec" },
-  pin: {
-    minWidth: 28,
-    height: 28,
-    paddingHorizontal: 6,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 2,
-    borderColor: "#FFFFFF",
-    boxShadow: "0 2px 6px rgba(0,0,0,0.25)",
-  },
-  pinSelected: { transform: [{ scale: 1.25 }], borderColor: "#f4b740" },
-  pinText: { fontSize: 12, fontWeight: "800" },
+  page: { flex: 1, backgroundColor: "#e1f2ec" },
+  notice: { position: "absolute", top: "55%", alignSelf: "center", borderRadius: 22, backgroundColor: "#FFFFFF", paddingHorizontal: 18, paddingVertical: 12 },
+  noticeText: { color: "#0f3a45", fontSize: 14, fontWeight: "700" },
 });

@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRe
 import { useWindowDimensions } from "react-native";
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 
-import { ARRIVAL_MS, arrivalDirection, arrivalOffset, riseShare } from "./arrival-motion";
+import { ARRIVAL_MS, arrivalDirection, arrivalOffset } from "./arrival-motion";
 
 export type Arrival = {
   /** 0 to 1 while the page arrives, 1 at rest. */
@@ -94,51 +94,35 @@ export function useRiseArrival(clock: SharedValue<number>): Arrival {
 export const whenLoaded = (arrival: Arrival): Arrival => ({ ...arrival, clock: arrival.dataClock });
 
 /** Returned as they are, so Reanimated sees no change while the page scrolls. */
-const STILL = { opacity: 1, transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }] };
-const OUTSIDE = { opacity: 0, transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }] };
-
-type Block = {
-  late?: boolean;
-  /** Comes up into place as it scrolls into view. */
-  rise?: boolean;
-  /** Drawn over the blocks below it, and may stay on screen after its own place has scrolled away. */
-  raised?: boolean;
-  /** Receives the top of this block in the page. */
-  place?: SharedValue<number>;
-};
+const STILL = { opacity: 1, transform: [{ translateX: 0 }, { translateY: 0 }] };
+const OUTSIDE = { opacity: 0, transform: [{ translateX: 0 }, { translateY: 0 }] };
 
 /**
  * One block of a tab page. Must be a direct child of the page (fragments are fine), as it measures
  * its own place there. Blocks outside the visible part stay still, so long lists cost nothing.
  * `late` marks a block made of loaded data.
  */
-export function FlyIn({ children, ...block }: PropsWithChildren<Block>) {
+export function FlyIn({ children, late }: PropsWithChildren<{ late?: boolean }>) {
   const arrival = useContext(ArrivalContext);
-  return arrival ? <Flying arrival={arrival} {...block}>{children}</Flying> : <>{children}</>;
+  return arrival ? <Flying arrival={arrival} late={late}>{children}</Flying> : <>{children}</>;
 }
 
-function Flying({ arrival, late = false, rise = false, raised = false, place: top, children }: PropsWithChildren<Block & { arrival: Arrival }>) {
+function Flying({ arrival, late = false, children }: PropsWithChildren<{ arrival: Arrival; late?: boolean }>) {
   const { direction, scrollY } = arrival;
   const clock = late ? arrival.dataClock : arrival.clock;
   const { width, height } = useWindowDimensions();
   const frame = useSharedValue<{ y: number; height: number } | null>(null);
   const style = useAnimatedStyle(() => {
     const now = clock.get();
-    if (now >= 1 && !rise) return STILL;
+    if (now >= 1) return STILL;
     const place = frame.get();
     // Not measured yet: wait outside rather than flash in place.
-    if (!place) return now >= 1 ? STILL : OUTSIDE;
+    if (!place) return OUTSIDE;
     const at = place.y - scrollY.get();
-    // Where the block stands on its way up the screen: 1 once it is well inside.
-    const up = rise ? riseShare(height - at) : 1;
-    if (now >= 1 && up >= 1) return STILL;
-    const below = 46 * (1 - up);
-    const scale = 0.94 + 0.06 * up;
-    const seen = raised || (at <= height && at + place.height >= 0);
-    if (now >= 1 || !seen) return { opacity: 1, transform: [{ translateX: 0 }, { translateY: below }, { scale }] };
+    if (at > height || at + place.height < 0) return STILL;
     const away = arrivalOffset(now, Math.max(0, at));
-    if (direction.get() === 0) return { opacity: Math.min(1, (1 - away) * 2), transform: [{ translateX: 0 }, { translateY: RISE * away + below }, { scale }] };
-    return { opacity: 1, transform: [{ translateX: direction.get() * width * away }, { translateY: below }, { scale }] };
+    if (direction.get() === 0) return { opacity: Math.min(1, (1 - away) * 2), transform: [{ translateX: 0 }, { translateY: RISE * away }] };
+    return { opacity: 1, transform: [{ translateX: direction.get() * width * away }, { translateY: 0 }] };
   });
   return (
     <Animated.View
@@ -147,9 +131,8 @@ function Flying({ arrival, late = false, rise = false, raised = false, place: to
         // Browsers report an empty box while the tab is hidden; keep the real one.
         if (size <= 0) return;
         frame.set({ y, height: size });
-        top?.set(y);
       }}
-      style={[raised && { zIndex: 1 }, style]}
+      style={style}
     >
       {children}
     </Animated.View>

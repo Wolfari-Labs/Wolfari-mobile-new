@@ -25,10 +25,3 @@ export function arrivalOffset(clock: number, y: number) {
 export function arrivalDirection(from: number | undefined, to: number) {
   return from === undefined ? 0 : Math.sign(to - from);
 }
-
-/** How far a block has come up, 0 to 1, when its top is `inside` points above the screen's bottom. */
-export function riseShare(inside: number) {
-  "worklet";
-  const t = Math.max(0, Math.min(1, (inside - 30) / 150));
-  return t * t * (3 - 2 * t);
-}

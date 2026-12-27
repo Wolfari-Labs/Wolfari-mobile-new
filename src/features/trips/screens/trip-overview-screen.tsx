@@ -17,10 +17,11 @@ import { switchTripSection } from "../components/trip-navigation";
 import { useTrip } from "../hooks/use-trip";
 import { timeConflicts, weekdayShort } from "../model/day-plan";
 import { dayPoint, weatherMood } from "../model/suggestions";
+import { nextUp } from "../model/next-up";
 import { countdown, countdownLabel, moneyShort } from "../model/trip-display";
 import { tripFacts } from "../model/trip-facts";
 import type { Activity, Plan, Trip } from "../types";
-import { activityDay, dateKey, sortedActivities, timeLabel, tripDays } from "../utils";
+import { activityDay, dateKey, timeLabel, tripDays } from "../utils";
 
 function Section({ children, className }: { children: ReactNode; className?: string }) {
   return <View className={cn("rounded-card border border-border bg-surface p-4", className)}>{children}</View>;
@@ -28,21 +29,6 @@ function Section({ children, className }: { children: ReactNode; className?: str
 
 function Pill({ children }: { children: ReactNode }) {
   return <View className="h-6 flex-row items-center gap-1 rounded-full bg-black/45 px-2.5">{children}</View>;
-}
-
-/** Up to three activities still ahead: today's and later ones, or the trip's first ones before it starts. */
-function nextUp(trip: Trip, plan: Plan, now = new Date()) {
-  const today = dateKey(now.toISOString(), trip.timezone);
-  const days = tripDays(trip);
-  const ordered = days.flatMap((day) =>
-    sortedActivities(plan.activities.filter((activity) => activityDay(activity, trip.timezone) === day)).sort(
-      (a, b) => (a.starts_at ? Date.parse(a.starts_at) : Infinity) - (b.starts_at ? Date.parse(b.starts_at) : Infinity),
-    ),
-  );
-  return ordered
-    .filter((activity) => activity.status !== "COMPLETED" && (activityDay(activity, trip.timezone) ?? "") >= today)
-    .filter((activity) => !activity.starts_at || !activity.ends_at || Date.parse(activity.ends_at) > now.getTime())
-    .slice(0, 3);
 }
 
 /** An empty plan starts with one question per part of the day; each opens the form at that hour. */
@@ -200,7 +186,7 @@ function TripWeather({ trip, plan, api }: { trip: Trip; plan: Plan; api: ReturnT
                     {data!.temperature_max_c !== null ? `${Math.round(data!.temperature_max_c)}°` : "–"}
                   </Text>
                   <Text className="font-sans text-[11px] text-muted-foreground">{data!.temperature_min_c !== null ? `${Math.round(data!.temperature_min_c)}°` : ""}</Text>
-                  {data!.rain_probability !== null && <Text className="font-sans-semibold text-[10px] text-info">{Math.round(data!.rain_probability * 100)}%</Text>}
+                  {data!.rain_probability !== null && <Text className="font-sans-semibold text-[11px] text-info">{Math.round(data!.rain_probability * 100)}%</Text>}
                 </View>
               );
             })}

@@ -25,6 +25,13 @@ npm run dev:gateway
 
 Nếu đăng nhập trả `403 PERMISSION_DENIED`, kiểm tra hai giá trị này có khớp nhau và khởi động lại `dev:gateway` sau khi đổi cấu hình. `WEB_ORIGIN` là địa chỉ web backend cho phép, khác với địa chỉ API ở cổng `3000`.
 
+## Đăng nhập Google
+
+App mở Google trong trình duyệt. Google trả kết quả về trang `/auth/google/callback` của web, rồi trang đó chuyển mã về app qua `wolfarimobile://auth/google`.
+
+1. Đặt `EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID` (Client ID công khai loại Web, trùng với backend) và `EXPO_PUBLIC_GOOGLE_OAUTH_REDIRECT_URI`. Không đưa client secret vào app.
+2. `GOOGLE_OAUTH_REDIRECT_URIS` của backend và Google Cloud phải có đúng địa chỉ đó. Bản web ở địa chỉ đó phải có trang callback biết chuyển mã về app.
+3. Cài lại app (`npx expo run:android` hoặc EAS build) vì có thêm module native. Expo Go và bản xem trên web không nhận được kết quả từ Google.
 ## Kiểm thử
 
 - `npm run test:backend` kiểm tra Gateway local và lỗi 401 khi chưa đăng nhập. Muốn kiểm tra đăng nhập, xoay refresh token, đọc chuyến đi và đăng xuất, đặt `WOLFARI_TEST_EMAIL` và `WOLFARI_TEST_PASSWORD` trong `.env.backend-test.local` rồi chạy `npm run test:backend -- --auth --trips` với tài khoản thử.
@@ -37,6 +44,12 @@ Nếu đăng nhập trả `403 PERMISSION_DENIED`, kiểm tra hai giá trị nà
 GitHub Actions chạy `npm ci`, lint, typecheck, unit/contract test, đóng gói Android, iOS, web, kiểm tra giao diện trên Chromium và tạo cấu hình native Android cho mỗi pull request vào `main` và mỗi lần push lên `main`. CI đối chiếu danh mục VietQR với bản backend được ghim trong workflow.
 
 Sau khi kiểm tra thành công trên `main`, EAS tự động tạo APK nếu đã có `EXPO_TOKEN`. Nếu thiếu token, job **Check EAS preview availability** cảnh báo và **Build internal preview** hiện `skipped`. Trường hợp này chưa có APK. Khi đã cấu hình, lỗi xác thực, cấu hình hoặc build EAS vẫn làm workflow thất bại. Để yêu cầu bản cài, chọn **Actions → Mobile CI and preview → Run workflow**, nhánh `main` và nền tảng muốn build. Lần chạy thủ công sẽ báo lỗi nếu thiếu token. Mở liên kết EAS trong log của **Build internal preview** để tải bản cài.
+
+### Build Android
+
+Trong `package.json`, `expo.autolinking.android.buildFromSource` yêu cầu Gradle biên dịch các module `expo-.*` từ mã nguồn đi kèm gói npm. Trên SDK 58, cách này tránh các lần tra cứu `expo.modules.*` trên Maven Central từng trả về HTTP 429 ở bước `:app:mergeReleaseNativeLibs`. Các thư viện Android khác vẫn có thể cần Maven Central.
+
+Build có thể lâu hơn. Khi nâng SDK, có thể thử bỏ cấu hình này và kiểm tra lại bản preview để dùng [module biên dịch sẵn của Expo](https://docs.expo.dev/guides/prebuilt-expo-modules/).
 
 ### Cấu hình preview
 

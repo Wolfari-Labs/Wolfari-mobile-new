@@ -52,7 +52,7 @@ function BankRow({ code, selected, disabled, onPress }: { code: string; selected
   );
 }
 
-export function BankPicker({ value, onChange, disabled, fromQr = false }: { value: string; onChange(value: string): void; disabled: boolean; fromQr?: boolean }) {
+export function BankPicker({ value, onChange, disabled }: { value: string; onChange(value: string): void; disabled: boolean }) {
   const [query, setQuery] = useState("");
   const selected = resolveVietQrBank(value);
   const results = banks.filter((bank) => searchable(`${bankShortName(bank.code)} ${bankDisplayName(bank.code)} ${bank.code} ${bank.bin}`).includes(searchable(query.trim())));
@@ -61,23 +61,17 @@ export function BankPicker({ value, onChange, disabled, fromQr = false }: { valu
   return (
     <View className="gap-2">
       <Text className="font-sans-semibold text-[14px] text-foreground">Ngân hàng nhận</Text>
-      {fromQr && selected ? (
-        <BankRow code={selected.code} selected />
+      <TextField label="Tìm ngân hàng" hideLabel icon={Search} placeholder="Tìm tên hoặc mã ngân hàng" value={query} onChangeText={setQuery} editable={!disabled} autoCorrect={false} />
+      {results.length ? (
+        <View style={{ maxHeight: 300 }} className="overflow-hidden rounded-xl border border-border bg-surface-muted">
+          <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" accessibilityRole="radiogroup" accessibilityLabel="Chọn ngân hàng nhận" contentContainerStyle={{ gap: 6, padding: 6 }}>
+            {visible.map((bank) => (
+              <BankRow key={bank.code} code={bank.code} selected={selected?.code === bank.code} disabled={disabled} onPress={() => onChange(bank.code)} />
+            ))}
+          </ScrollView>
+        </View>
       ) : (
-        <>
-          <TextField label="Tìm ngân hàng" hideLabel icon={Search} placeholder="Tìm tên hoặc mã ngân hàng" value={query} onChangeText={setQuery} editable={!disabled} autoCorrect={false} />
-          {results.length ? (
-            <View style={{ maxHeight: 300 }} className="overflow-hidden rounded-xl border border-border bg-surface-muted">
-              <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" accessibilityRole="radiogroup" accessibilityLabel="Chọn ngân hàng nhận" contentContainerStyle={{ gap: 6, padding: 6 }}>
-                {visible.map((bank) => (
-                  <BankRow key={bank.code} code={bank.code} selected={selected?.code === bank.code} disabled={disabled} onPress={() => onChange(bank.code)} />
-                ))}
-              </ScrollView>
-            </View>
-          ) : (
-            <Text className="font-sans text-[13px] text-muted-foreground">Không tìm thấy ngân hàng. Thử tên khác hoặc mã ngân hàng.</Text>
-          )}
-        </>
+        <Text className="font-sans text-[13px] text-muted-foreground">Không tìm thấy ngân hàng. Thử tên khác hoặc mã ngân hàng.</Text>
       )}
     </View>
   );

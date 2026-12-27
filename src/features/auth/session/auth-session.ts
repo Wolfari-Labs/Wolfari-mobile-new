@@ -138,6 +138,12 @@ export function createAuthSession({ storage, login, refresh, logout, web = false
       return accept(await login(input), currentGeneration);
     },
 
+    /** Starts the session from another sign-in request, such as Google's. */
+    async signInWith(request: () => Promise<AuthTokens>) {
+      const currentGeneration = ++generation;
+      return accept(await request(), currentGeneration);
+    },
+
     async getAccessToken() {
       if (!tokens) throw new Error("Bạn cần đăng nhập để tiếp tục.");
       if (expiresAt - now() > 30_000) return tokens.access_token;

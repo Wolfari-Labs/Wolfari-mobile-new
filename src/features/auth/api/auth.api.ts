@@ -2,6 +2,7 @@ import { Platform } from "react-native";
 
 import { apiClient } from "@/shared/api/client";
 import { ApiError } from "@/shared/api/api-client";
+import type { GoogleInput } from "../google/google-oauth";
 import type { AcceptedResponse, AuthTokens, LoginInput, Profile, RegisterInput } from "../types";
 
 export const authApi = {
@@ -10,6 +11,11 @@ export const authApi = {
       method: "POST",
       body: { email: input.email.trim().toLowerCase(), password: input.password },
     });
+  },
+
+  /** Same session as a password login; a new Google email also gets its account here. */
+  google(input: GoogleInput) {
+    return apiClient.request<AuthTokens>("/auth/google", { method: "POST", body: input });
   },
 
   register(input: RegisterInput) {
