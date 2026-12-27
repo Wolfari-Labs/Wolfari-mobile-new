@@ -5,6 +5,7 @@ import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
+import { usePageGestures } from "@/features/shell/pull-flight";
 import { useAccessibilityPreferences } from "@/shared/hooks/use-accessibility-preferences";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { radii } from "@/shared/theme/tokens";
@@ -34,6 +35,7 @@ export function FlipPad({ index, height, onIndex, onHold, draggingRef, page, tur
   const pos = useSharedValue(index);
   const start = useSharedValue(index);
   const turning = useRef(false);
+  const around = usePageGestures();
 
   // A change from outside (a chip far away, another year) lands at once.
   useEffect(() => {
@@ -83,6 +85,7 @@ export function FlipPad({ index, height, onIndex, onHold, draggingRef, page, tur
       .maxPointers(1)
       .activeOffsetY([-10, 10])
       .failOffsetX([-18, 18])
+      .blocksExternalGesture(...around)
       .onBegin(() => {
         scheduleOnRN(hold, true);
       })
@@ -109,7 +112,7 @@ export function FlipPad({ index, height, onIndex, onHold, draggingRef, page, tur
         scheduleOnRN(hold, false);
         scheduleOnRN(release);
       });
-  }, [index, height, reduceMotion, pos, start, draggingRef]);
+  }, [around, index, height, reduceMotion, pos, start, draggingRef]);
   /* eslint-enable react-hooks/refs */
 
   return (

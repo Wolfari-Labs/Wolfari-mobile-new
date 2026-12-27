@@ -94,7 +94,7 @@ export default function CalendarScreen() {
   }
 
   return (
-    <Screen gap={16} scrollEnabled={!held} refreshing={resource.loading && !!resource.data} onRefresh={() => void resource.reload()}>
+    <Screen gap={16} scrollEnabled={!held} refreshing={resource.loading && !!resource.data} onRefresh={resource.reload}>
       <TopBar title="Lịch chuyến đi" subtitle="Chuyến đi và ngày nghỉ lễ trong năm" />
       <ResourceState loading={resource.loading} error={resource.error} hasData={!!resource.data} onRetry={() => void resource.reload()} />
 

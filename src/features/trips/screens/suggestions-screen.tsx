@@ -96,7 +96,7 @@ export default function SuggestionsScreen() {
 
   return (
     <Screen
-      onRefresh={() => void preview.reload()}
+      onRefresh={preview.reload}
       refreshing={preview.loading && !!rec}
       footer={
         rec && rec.items.length > 0 ? (

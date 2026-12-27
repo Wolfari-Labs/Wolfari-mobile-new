@@ -183,10 +183,7 @@ function Inbox({ userId, filter, setFilter }: { userId?: string; filter: Filter;
         bottomInset={TAB_BAR_SPACE}
         arrival={arrival}
         refreshing={resource.loading && !!resource.data}
-        onRefresh={() => {
-          void resource.reload();
-          void unread.reload();
-        }}
+        onRefresh={() => Promise.all([resource.reload(), unread.reload()])}
       >
         <FlyIn>
           <View className="flex-row items-end gap-3">

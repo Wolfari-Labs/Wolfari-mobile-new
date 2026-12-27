@@ -42,6 +42,7 @@ function Invitation({ linked }: { linked?: string }) {
   const [validation, setValidation] = useState<string>();
   const [reviewedToken, setReviewedToken] = useState<string>();
   const [expired, setExpired] = useState(false);
+  const pending = useResource(useCallback(async (signal: AbortSignal) => (await api.trips.myInvitations(signal)).items, [api]), signedIn);
 
   useEffect(() => {
     if (!preview || preview.status !== "PENDING") return;
@@ -132,7 +133,7 @@ function Invitation({ linked }: { linked?: string }) {
   const problem = validation ?? command.error;
 
   return (
-    <Screen gap={18}>
+    <Screen gap={18} refreshing={pending.loading && !!pending.data} onRefresh={signedIn && !preview ? pending.reload : undefined}>
       <TopBar title="Lời mời tham gia" />
       {!preview ? (
         <>
@@ -145,7 +146,7 @@ function Invitation({ linked }: { linked?: string }) {
               Nhập mã 8 ký tự người tổ chức gửi bạn, hoặc dán cả tin nhắn/liên kết mời.
             </Text>
           </View>
-          {signedIn && <PendingInvitations />}
+          {signedIn && <PendingInvitations invitations={pending.data} />}
           <Card className="gap-3 p-4">
             <TextField
               label="Mã mời"
@@ -249,12 +250,11 @@ function Invitation({ linked }: { linked?: string }) {
 }
 
 /** Email invitations addressed to my verified email: found here without opening the email. */
-function PendingInvitations() {
+function PendingInvitations({ invitations = [] }: { invitations?: InvitationPreview[] }) {
   const api = useApi();
   const command = useCommand();
   const [answered, setAnswered] = useState<string[]>([]);
-  const resource = useResource(useCallback(async (signal: AbortSignal) => (await api.trips.myInvitations(signal)).items, [api]));
-  const items = (resource.data ?? []).filter((item) => !answered.includes(item.id));
+  const items = invitations.filter((item) => !answered.includes(item.id));
 
   async function respond(item: InvitationPreview, action: "accept" | "decline") {
     const result = await command.run({ action, invitation: item.id }, (key) => api.trips.respondInvitationById(item.id, action, key));

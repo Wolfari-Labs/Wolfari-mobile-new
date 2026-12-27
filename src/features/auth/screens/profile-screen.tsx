@@ -130,10 +130,7 @@ export default function ProfileScreen() {
       arrival={arrival}
       themeReveal
       refreshing={(unread.loading || sessions.loading) && !!unread.data}
-      onRefresh={() => {
-        void unread.reload();
-        void sessions.reload();
-      }}
+      onRefresh={() => Promise.all([unread.reload(), sessions.reload()])}
     >
       <FlyIn>
         <Text accessibilityRole="header" className="font-sans-extrabold text-[28px] leading-[32px] tracking-[-0.8px] text-ink">

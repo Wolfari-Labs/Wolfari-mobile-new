@@ -79,11 +79,7 @@ export default function MembersScreen() {
   const canManageInvitation = (invitation: Invitation) =>
     ready && !archived && (owner || (inviter && !!profile?.id && invitation.invited_by_user_id === profile.id));
 
-  const reload = () => {
-    void resource.reload();
-    void members.reload();
-    if (seesInvitations) void invitations.reload();
-  };
+  const reload = () => Promise.all([resource.reload(), members.reload(), seesInvitations && invitations.reload()]);
 
   async function manageInvitation() {
     if (!invitationAction || !canManageInvitation(invitationAction.invitation)) return;
@@ -121,7 +117,7 @@ export default function MembersScreen() {
       router.dismissTo("/(tabs)/trips");
       return;
     }
-    reload();
+    void reload();
   }
 
   const openInvite = () => router.push({ pathname: "/trip/[id]/invite", params: { id } });

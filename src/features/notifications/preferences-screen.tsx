@@ -82,7 +82,7 @@ export default function NotificationPreferencesScreen() {
     <Screen
       gap={18}
       refreshing={resource.loading && !!resource.data}
-      onRefresh={() => void resource.reload()}
+      onRefresh={resource.reload}
       footer={draft ? <Button label={dirty ? "Lưu cài đặt" : "Đã lưu"} block loading={busy} disabled={!dirty} onPress={() => void save()} /> : undefined}
     >
       <TopBar title="Cài đặt thông báo" />

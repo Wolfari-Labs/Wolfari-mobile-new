@@ -3,14 +3,19 @@ import { useCallback, useRef, useState } from "react";
 
 import { errorMessage } from "@/shared/api/errors";
 
-// Every focus gets fresh server data. Aborted/older requests cannot overwrite it.
-export function useResource<T>(loader: (signal: AbortSignal) => Promise<T>, enabled = true) {
+/**
+ * Every focus gets fresh server data. Aborted/older requests cannot overwrite it. Set `stayRef.current`
+ * before opening a page that leaves this one in sight: on the way back the data is then updated in
+ * place instead of being cleared and loaded again.
+ */
+export function useResource<T>(loader: (signal: AbortSignal) => Promise<T>, enabled = true, stayRef?: { current: boolean }) {
   const [data, setData] = useState<T>();
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState<string>();
   const active = useRef<AbortController | null>(null);
   const background = useRef<AbortController | null>(null);
   const reloading = useRef(false);
+  const loaded = useRef(false);
   const reload = useCallback(async () => {
     active.current?.abort();
     // A slower background read must not overwrite the data this reload returns.
@@ -23,7 +28,10 @@ export function useResource<T>(loader: (signal: AbortSignal) => Promise<T>, enab
     setError(undefined);
     try {
       const value = await loader(controller.signal);
-      if (!controller.signal.aborted) setData(value);
+      if (!controller.signal.aborted) {
+        loaded.current = true;
+        setData(value);
+      }
       return value;
     } catch (cause) {
       if (!controller.signal.aborted) setError(errorMessage(cause));
@@ -49,14 +57,22 @@ export function useResource<T>(loader: (signal: AbortSignal) => Promise<T>, enab
     }
   }, [enabled, loader]);
   useFocusEffect(useCallback(() => {
-    setData(undefined);
-    void reload();
+    const kept = !!stayRef?.current && loaded.current;
+    if (stayRef) stayRef.current = false;
+    if (kept) {
+      setLoading(false);
+      void refresh();
+    } else {
+      loaded.current = false;
+      setData(undefined);
+      void reload();
+    }
     return () => {
       active.current?.abort();
       background.current?.abort();
       background.current = null;
       reloading.current = false;
     };
-  }, [reload]));
+  }, [refresh, reload, stayRef]));
   return { data, setData, loading, error, reload, refresh };
 }

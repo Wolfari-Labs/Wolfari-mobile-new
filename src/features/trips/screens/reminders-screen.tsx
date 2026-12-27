@@ -102,10 +102,7 @@ export default function RemindersScreen() {
 
   return (
     <Screen
-      onRefresh={() => {
-        void trip.reload();
-        void reminders.reload();
-      }}
+      onRefresh={() => Promise.all([trip.reload(), reminders.reload()])}
       refreshing={(trip.loading && !!data) || (reminders.loading && !!reminders.data)}
     >
       <TopBar title="Lịch nhắc của tôi" subtitle={data?.trip.name} />

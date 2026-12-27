@@ -56,7 +56,7 @@ export default function SessionsScreen() {
   }
 
   return (
-    <Screen gap={18} refreshing={resource.loading && !!resource.data} onRefresh={() => void resource.reload()}>
+    <Screen gap={18} refreshing={resource.loading && !!resource.data} onRefresh={resource.reload}>
       <TopBar title="Phiên đăng nhập" />
       <View className="flex-row items-center gap-3.5 rounded-xl bg-surface-muted p-4">
         <IconTile icon={MonitorSmartphone} tone="info" size={44} />

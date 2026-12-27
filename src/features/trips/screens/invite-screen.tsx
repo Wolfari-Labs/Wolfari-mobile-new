@@ -118,6 +118,8 @@ export default function InviteScreen() {
 
   return (
     <Screen
+      refreshing={resource.loading && !!data}
+      onRefresh={resource.reload}
       footer={
         allowed && !result ? (
           <Button label={kind === "EMAIL" ? "Gửi lời mời" : "Tạo mã mời"} icon={kind === "EMAIL" ? Mail : Ticket} loading={command.busy} disabled={!writable} onPress={() => void submit()} />

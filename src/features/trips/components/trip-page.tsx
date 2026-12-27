@@ -30,7 +30,7 @@ export function TripPage({
   /** A pinned action bar (edit modes); it replaces the trip bar while shown. */
   footer?: ReactNode;
   /** Pull to refresh for the section: defaults to reading the trip again. */
-  onRefresh?: () => void;
+  onRefresh?: () => unknown;
   children: (data: { trip: Trip; plan: Plan }) => ReactNode;
 }) {
   const { data } = resource;
@@ -44,7 +44,7 @@ export function TripPage({
         footer={footer}
         scrollEnabled={scrollEnabled}
         refreshing={!footer && resource.loading && !!data}
-        onRefresh={footer ? undefined : onRefresh ?? (() => void resource.reload())}
+        onRefresh={footer ? undefined : onRefresh ?? resource.reload}
       >
         {data ? <TripHeader trip={data.trip} plan={data.plan} /> : <TopBar title="Chuyến đi" />}
         <ResourceState loading={resource.loading} error={resource.error} hasData={!!data} onRetry={() => void resource.reload()} />
