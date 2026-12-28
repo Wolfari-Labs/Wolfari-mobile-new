@@ -6,6 +6,7 @@ export function openNotification(data?: Record<string, unknown>) {
   const destination = notificationDestination(data);
   if (destination.screen === "invitation") router.push("/invitation");
   else if (!destination.tripId) router.push("/notifications");
+  else if (destination.screen === "members") router.push({ pathname: "/trip/[id]/members", params: { id: destination.tripId } });
   else if (destination.screen === "packing") router.push({ pathname: "/trip/[id]/packing", params: { id: destination.tripId } });
   else if (destination.screen === "itinerary") router.push({ pathname: "/trip/[id]/itinerary", params: { id: destination.tripId } });
   else if (destination.screen === "fund") router.push({ pathname: "/trip/[id]/fund", params: { id: destination.tripId } });

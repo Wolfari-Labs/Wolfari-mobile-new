@@ -18,7 +18,7 @@ import { MoneyField } from "@/shared/ui/money-field";
 import { collectPages } from "../api/pagination";
 import { coverBody, coverProblem, TripCover } from "../components/trip-cover";
 import { useTrip } from "../hooks/use-trip";
-import { money } from "../model/local-parity";
+import { matchesTripName, money } from "../model/local-parity";
 import { memberName } from "../model/member-name";
 import { TIMEZONES } from "../model/timezones";
 import type { PlanPolicy, Trip } from "../types";
@@ -256,13 +256,14 @@ function ActionSheet({
   const [target, setTarget] = useState("");
   const [name, setName] = useState("");
   const info = ACTIONS[action];
-  const allowed = !locked && !!reason.trim() && reason.trim().length <= 1000 && (action !== "TRANSFER" || candidates.some((member) => member.id === target)) && (action !== "DELETE" || name === trip.name);
+  const effectiveReason = reason.trim() || (action === "DELETE" ? "Xóa chuyến đi" : "");
+  const allowed = !locked && !!effectiveReason && effectiveReason.length <= 1000 && (action !== "TRANSFER" || candidates.some((member) => member.id === target)) && (action !== "DELETE" || matchesTripName(name, trip.name));
   return (
     <Sheet
       open
       onClose={() => !busy && onClose()}
       title={`${info.title}?`}
-      footer={<Button label={info.title} variant={action === "DELETE" ? "danger" : "primary"} loading={busy} disabled={!allowed} onPress={() => void onConfirm(reason.trim(), target || undefined)} />}
+      footer={<Button label={info.title} variant={action === "DELETE" ? "danger" : "primary"} loading={busy} disabled={!allowed} onPress={() => void onConfirm(effectiveReason, target || undefined)} />}
     >
       <View className="gap-1.5 rounded-lg bg-surface-muted p-3.5">
         {info.details.map((line) => (
@@ -282,8 +283,8 @@ function ActionSheet({
           {!candidates.length && <Text size="sm" tone="muted">Cần ít nhất một thành viên khác đang tham gia.</Text>}
         </View>
       )}
-      {action === "DELETE" && <TextField label="Nhập đúng tên chuyến đi để xóa" value={name} onChangeText={setName} placeholder={trip.name} maxLength={200} />}
-      <TextField label="Lý do" value={reason} onChangeText={setReason} multiline maxLength={1000} placeholder="Ví dụ: chuyến đi đã kết thúc" />
+      {action === "DELETE" && <TextField label={`Nhập tên chuyến đi để xóa “${trip.name}”`} value={name} onChangeText={setName} placeholder={trip.name} autoCorrect={false} />}
+      <TextField label="Lý do" value={reason} onChangeText={setReason} multiline maxLength={1000} placeholder={action === "DELETE" ? "Xóa chuyến đi" : "Ví dụ: chuyến đi đã kết thúc"} />
     </Sheet>
   );
 }

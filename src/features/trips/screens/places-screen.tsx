@@ -26,7 +26,7 @@ import { activityMinutes, nextSlot } from "../model/auto-schedule";
 import { DEFAULT_CENTER, POI_GROUPS, centerOf, distanceLabel, durationLabel, formActivityType, regionBbox, straightLine, validCoordinates, type MapRegion } from "../model/place";
 import { listScale } from "../model/photo-flight";
 import { coordsOf, fromPoi, fromSaved, matchingLocation, storeLocation, type PlaceItem } from "../model/place-item";
-import type { Activity, Plan, PoiCategory, PoiQuery, RouteMode, Trip } from "../types";
+import type { Activity, ActivityInput, Plan, PoiCategory, PoiQuery, RouteMode, Trip } from "../types";
 import { activityDay, calendarLabel, sortedActivities, timeLabel, tripDays } from "../utils";
 
 type Tab = "saved" | "explore" | "route";
@@ -116,6 +116,8 @@ export default function PlacesScreen() {
   const [manualError, setManualError] = useState<string>();
   const [deleting, setDeleting] = useState<PlaceItem>();
   const [adding, setAdding] = useState<PlaceItem>();
+  const quick = useCommand();
+  const [pendingAdd, setPendingAdd] = useState<{ input: ActivityInput; key: string; where: string }>();
   useEffect(() => () => search.current?.abort(), []);
 
   // Day route: the day's activities that are attached to a place with coordinates, in order.
@@ -165,6 +167,7 @@ export default function PlacesScreen() {
     search.current = request;
     lastSearch.current = JSON.stringify(next);
     setSearching(true);
+    setResults(undefined);
     setError(undefined);
     setMoved(undefined);
     setLimit(PAGE);
@@ -271,32 +274,44 @@ export default function PlacesScreen() {
   }
   /** One step from the map to the plan: save the place if needed, then create the activity. */
   async function quickAdd(place: PlaceItem, chosenDay: string, slot?: { starts_at: string; ends_at: string }) {
-    if (!canWrite || !data) return false;
-    const location = sharedMatch(place) ?? (sharedWrites ? await saveShared(place, true) : undefined);
-    if (sharedWrites && !location) return false;
-    let latest: Plan;
-    try {
-      latest = await api.trips.plan(id);
-    } catch (cause) {
-      setError(errorMessage(cause));
-      return false;
-    }
-    const input = {
-      title: place.name.trim().slice(0, 255),
-      activity_type: place.activityType ? formActivityType(place.activityType) : "SIGHTSEEING",
-      description: place.address.trim() || null,
-      public_description: null,
-      selected_location_id: location?.id ?? null,
-      position: latest.activities.length,
-      expected_plan_version: latest.plan_version,
-      ...(slot ? { starts_at: slot.starts_at, ends_at: slot.ends_at } : { starts_at: null, ends_at: null, scheduled_date: chosenDay === "unscheduled" ? null : chosenDay }),
-    };
-    const created = await command.run({ quickAdd: place.id, ...input }, (key) => api.trips.saveActivity(id, undefined, input, key));
-    if (!created || !trip) return false;
-    const where = chosenDay === "unscheduled" ? "mục Chưa xếp lịch" : `Ngày ${days.indexOf(chosenDay) + 1}${slot ? ` · ${timeLabel(slot.starts_at, trip.timezone)}` : ""}`;
-    toast.success(`Đã thêm “${place.name}” vào ${where}.`, { action: { label: "Xem", onPress: () => switchTripSection(id, "places", "itinerary") } });
-    await resource.reload();
-    return true;
+    if (!canWrite || !data || quick.busy) return false;
+    const result = await quick.run({ place: place.id, chosenDay, slot }, async (key) => {
+      let intent = pendingAdd;
+      if (!intent) {
+        const location = sharedMatch(place) ?? (sharedWrites ? await saveShared(place, true) : undefined);
+        if (sharedWrites && !location) throw new Error("Chưa lưu được địa điểm. Hãy kiểm tra rồi thử lại.");
+        const latest = await api.trips.plan(id);
+        const input: ActivityInput = {
+          title: place.name.trim().slice(0, 255),
+          activity_type: place.activityType ? formActivityType(place.activityType) : "SIGHTSEEING",
+          description: place.address.trim() || null,
+          public_description: null,
+          selected_location_id: location?.id ?? null,
+          position: latest.activities.length,
+          expected_plan_version: latest.plan_version,
+          ...(slot ? { starts_at: slot.starts_at, ends_at: slot.ends_at } : { starts_at: null, ends_at: null, scheduled_date: chosenDay === "unscheduled" ? null : chosenDay }),
+        };
+        const where = chosenDay === "unscheduled" ? "mục Chưa xếp lịch" : `Ngày ${days.indexOf(chosenDay) + 1}${slot ? ` · ${timeLabel(slot.starts_at, data.trip.timezone)}` : ""}`;
+        intent = { input, key, where };
+        setPendingAdd(intent);
+      }
+      // Polling can move the suggested slot and plan version after a lost success.
+      // Retry the frozen request even when the displayed plan has already advanced.
+      try {
+        await api.trips.saveActivity(id, undefined, intent.input, intent.key);
+      } catch (cause) {
+        if (cause instanceof ApiError && [400, 401, 403, 404, 409, 422].includes(cause.status)) {
+          setPendingAdd(undefined);
+          await resource.reload();
+        }
+        throw cause;
+      }
+      setPendingAdd(undefined);
+      toast.success(`Đã thêm “${intent.input.title}” vào ${intent.where}.`, { action: { label: "Xem", onPress: () => switchTripSection(id, "places", "itinerary") } });
+      await resource.reload();
+      return true;
+    });
+    return !!result;
   }
   async function addManual() {
     if (!sharedWrites || !editable) return;
@@ -487,6 +502,10 @@ export default function PlacesScreen() {
                 accessibilityLabel="Khám phá địa điểm"
                 value={query}
                 onChangeText={(value) => {
+                  search.current?.abort();
+                  lastSearch.current = "";
+                  setSearching(false);
+                  setResults(undefined);
                   setQuery(value);
                   if (value.trim()) setTab("explore");
                 }}
@@ -567,7 +586,11 @@ export default function PlacesScreen() {
         {showMap && tab === "explore" && moved && (
           <Pressable
             accessibilityRole="button"
-            onPress={() => void runSearch({ bbox: regionBbox(moved), category: group, limit: 150 })}
+            onPress={() => {
+              // Viewport search replaces the text search, including its pending debounce.
+              setQuery("");
+              void runSearch({ bbox: regionBbox(moved), category: group, limit: 150 });
+            }}
             style={[shadowCard, { position: "absolute", top: insets.top + 118, alignSelf: "center", zIndex: 501 }]}
             className="rounded-full border border-border bg-surface px-3.5 py-2"
           >
@@ -740,6 +763,7 @@ export default function PlacesScreen() {
                         onPress={() => {
                           command.clearError();
                           setError(undefined);
+                          quick.clearError();
                           setAdding(place);
                         }}
                       />
@@ -846,13 +870,21 @@ export default function PlacesScreen() {
         plan={plan}
         days={days}
         defaultDay={tab === "route" ? routeDay : undefined}
-        busy={command.busy}
-        error={command.error ?? undefined}
+        busy={command.busy || quick.busy}
+        retry={pendingAdd ? `${pendingAdd.input.title} · ${pendingAdd.where}` : undefined}
+        error={quick.error ?? command.error ?? undefined}
         onClose={() => {
-          if (!command.busy) {
+          if (!command.busy && !quick.busy) {
+            if (pendingAdd) void resource.reload();
             command.clearError();
             setAdding(undefined);
           }
+        }}
+        onReview={() => {
+          setAdding(undefined);
+          setPendingAdd(undefined);
+          quick.clearError();
+          switchTripSection(id, "places", "itinerary");
         }}
         onConfirm={async (chosenDay, slot) => {
           if (adding && (await quickAdd(adding, chosenDay, slot))) setAdding(undefined);
@@ -943,6 +975,8 @@ function QuickAddSheet({
   days,
   defaultDay,
   busy,
+  retry,
+  onReview,
   error,
   onClose,
   onConfirm,
@@ -954,6 +988,8 @@ function QuickAddSheet({
   days: string[];
   defaultDay?: string;
   busy: boolean;
+  retry?: string;
+  onReview(): void;
   error?: string;
   onClose(): void;
   onConfirm(day: string, slot?: { starts_at: string; ends_at: string }): Promise<void>;
@@ -981,15 +1017,18 @@ function QuickAddSheet({
   return (
     <Sheet
       open={!!place}
-      title="Thêm vào lịch trình"
-      description={place ? [place.name, place.categoryLabel, durationLabel(minutes)].filter(Boolean).join(" · ") : undefined}
+      title={retry ? "Kiểm tra lần thêm trước" : "Thêm vào lịch trình"}
+      description={retry ?? (place ? [place.name, place.categoryLabel, durationLabel(minutes)].filter(Boolean).join(" · ") : undefined)}
       onClose={() => {
         setPicked(undefined);
         setTiming("slot");
         onClose();
       }}
       footer={
-        <>
+        retry ? <>
+          <Button label="Gửi lại yêu cầu cũ" loading={busy} onPress={() => void onConfirm(chosen)} />
+          <Button label="Mở lịch trình để kiểm tra" disabled={busy} variant="outline" onPress={onReview} />
+        </> : <>
           <Button
             label={chosen === "unscheduled" ? "Thêm vào Chưa xếp lịch" : `Thêm vào Ngày ${days.indexOf(chosen) + 1}${useSlot ? ` · ${slot!.label.slice(0, 5)}` : ""}`}
             loading={busy}
@@ -999,7 +1038,9 @@ function QuickAddSheet({
         </>
       }
     >
-      {place ? (
+      {retry ? (
+        <Callout tone="warning">{error ?? "Đang xử lý lần thêm trước. Hãy kiểm tra lịch trình trước khi thêm hoạt động khác."}</Callout>
+      ) : place ? (
         <>
           <View className="gap-2">
             <Eyebrow>Ngày</Eyebrow>

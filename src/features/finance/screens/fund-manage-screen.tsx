@@ -96,7 +96,7 @@ function Menu({ ws, fund, actor, onOpen }: { ws: FundWorkspace; fund: Fund; acto
         {(actor.owner || actor.holder) && <ListRow icon={ArrowLeftRight} tone="info" title={SECTIONS["bank-transfers"].title} subtitle={SECTIONS["bank-transfers"].subtitle} chevron onPress={() => onOpen("bank-transfers")} />}
         <ListRow icon={Undo2} tone="sun" title={SECTIONS.refunds.title} subtitle={SECTIONS.refunds.subtitle} chevron onPress={() => onOpen("refunds")} />
       </ListGroup>
-      <ListGroup title="Người giữ quỹ và chốt sổ" footer="Bàn giao chỉ đổi người chịu trách nhiệm; số dư không đổi.">
+      <ListGroup title="Người giữ quỹ và chốt sổ">
         <ListRow icon={UserRoundCog} tone="accent" title={SECTIONS.handovers.title} subtitle={SECTIONS.handovers.subtitle} chevron onPress={() => onOpen("handovers")} />
         <ListRow icon={Archive} tone="neutral" title={SECTIONS.closures.title} subtitle={SECTIONS.closures.subtitle} chevron onPress={() => onOpen("closures")} />
       </ListGroup>
@@ -162,7 +162,6 @@ function Destinations({ ws, fund, actor }: { ws: FundWorkspace; fund: Fund; acto
         <EmptyState
           icon={Landmark}
           title="Chưa có tài khoản nhận tiền"
-          body={actor.owner ? "Thêm tài khoản để cả nhóm chuyển khoản góp quỹ." : "Trưởng nhóm sẽ thêm tài khoản để cả nhóm chuyển khoản."}
         />
       )}
     </View>
@@ -196,10 +195,9 @@ function Refunds({ ws, fund, actor }: { ws: FundWorkspace; fund: Fund; actor: Fi
   };
   return (
     <View className="gap-3">
-      <Callout tone="info">Tiền chỉ ghi chi khi người nhận xác nhận đã nhận; Wolfari không chuyển tiền hộ.</Callout>
       {actor.owner && actor.writable && <Button label="Tạo hoàn tiền" icon={Plus} size="md" disabled={ws.locked || !members.length} onPress={() => ws.open(refundForm(fund, members, ws.userId))} />}
       <ResourceState loading={refunds.loading} error={refunds.error} hasData={!!refunds.data} onRetry={() => void refunds.reload()} />
-      {refunds.data && !refunds.data.length && <EmptyState icon={Undo2} title="Chưa có hoàn tiền" body="Khi trả lại tiền cho thành viên, khoản hoàn sẽ hiện ở đây." />}
+      {refunds.data && !refunds.data.length && <EmptyState icon={Undo2} title="Chưa có hoàn tiền" />}
       {refunds.data?.map((row) => {
         const look = statusLook(row.status);
         const confirmer = row.status === "PENDING" || row.status === "HOLDER_REPORTED" ? refundConfirmer(row, context) : undefined;
@@ -260,9 +258,6 @@ function Handovers({ ws, fund, actor }: { ws: FundWorkspace; fund: Fund; actor: 
   return (
     <View className="gap-3">
       <InfoCard rows={[{ label: "Người giữ quỹ hiện tại", value: fund.holder_user_id === userId ? "Bạn" : ws.who(fund.holder_user_id) }]} />
-      <Text className="px-1 font-sans text-[13px] leading-[19px] text-muted-foreground">
-        Bàn giao chỉ đổi người chịu trách nhiệm; tiền được giao nhận bên ngoài ứng dụng và số dư không đổi.
-      </Text>
       {actor.owner && actor.writable && !openHandover && !handovers.loading && (
         <Button label="Đề cử người giữ quỹ mới" icon={UserRoundCog} size="md" disabled={ws.locked || active.length < 2} onPress={() => ws.open(handoverCreateForm(fund, members, userId))} />
       )}
@@ -325,7 +320,7 @@ function Closures({ ws, trip, fund, actor, onTarget }: { ws: FundWorkspace; trip
       {actor.writable && <ClosureChecklist fund={fund} canRequest={actor.owner} locked={ws.locked} onRequest={() => ws.open(closureForm(fund))} onOpen={onTarget} />}
       <Text accessibilityRole="header" className="px-1 pt-1 font-sans-extrabold text-[11px] uppercase tracking-[1.3px] text-muted-foreground">Các lần chốt quỹ</Text>
       <ResourceState loading={closures.loading} error={closures.error} hasData={!!closures.data} onRetry={() => void closures.reload()} />
-      {closures.data && !closures.data.length && <EmptyState icon={Archive} title="Chưa có lần chốt quỹ" body="Cuối chuyến, khi mọi khoản đã xử lý và số dư bằng 0, trưởng nhóm yêu cầu chốt quỹ." />}
+      {closures.data && !closures.data.length && <EmptyState icon={Archive} title="Chưa có lần chốt quỹ" />}
       {closures.data?.map((row) => {
         const look = statusLook(row.status);
         return (

@@ -65,7 +65,7 @@ export function useFinanceCommand(
           ? 'Dữ liệu hoặc trạng thái đã đổi. Tải lại để đối chiếu; không tự ghi đè phiên bản mới. Nếu mất phản hồi, giữ nguyên yêu cầu đã lưu.'
           : errorMessage(e),
       );
-      if (kind === 'watch' && !journal.pending && e instanceof ApiError && e.reason === 'PROVIDER_QUERY_UNSUPPORTED')
+      if (kind === 'watch' && !journal.pending && e instanceof ApiError)
         return { done: false, formError: e };
       return undefined;
     } finally {

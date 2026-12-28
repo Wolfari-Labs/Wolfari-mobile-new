@@ -1,5 +1,4 @@
 import * as Clipboard from "expo-clipboard";
-import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { ArrowRight, ClipboardPaste } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -11,9 +10,7 @@ import { useApi } from "@/shared/api/use-api";
 import { useCommand } from "@/shared/hooks/use-command";
 import { useResource } from "@/shared/hooks/use-resource";
 import { Avatar, Button, Callout, Card, EmptyScene, Heading, Icon, Screen, Text, TextField, toast, TopBar } from "@/shared/ui";
-import { photos } from "@/shared/ui/brand";
 import { tripDatesLabel } from "../model/invitation-labels";
-import { coverPhoto } from "../model/trip-display";
 import { pendingInvitation } from "../pending-invitation";
 import type { InvitationPreview } from "../types";
 import { dateLabel, invitationToken } from "../utils";
@@ -116,14 +113,17 @@ function Invitation({ linked }: { linked?: string }) {
     pendingInvitation.set(undefined);
     if (action === "accept" && result.membership) welcome(preview.trip_name, result.membership.trip_id);
     else {
+      reset();
       toast.info("Đã từ chối lời mời.");
-      router.back();
+      if (router.canGoBack()) router.back();
+      else router.replace("/(tabs)/trips");
     }
   }
 
   function reset() {
     pendingInvitation.set(undefined);
     setReviewedToken(undefined);
+    setRestored(undefined);
     setPreview(undefined);
     setValidation(undefined);
     setInput("");
@@ -194,13 +194,8 @@ function Invitation({ linked }: { linked?: string }) {
         <>
           <Heading level={2}>Cùng nhau lên đường nhé!</Heading>
           <Card className="gap-4 p-2.5">
-            <View className="h-40">
-              <Image
-                source={photos[coverPhoto({ id: preview.id, name: preview.trip_name, description: null })]}
-                style={{ width: "100%", height: "100%", borderRadius: 18 }}
-                contentFit="cover"
-                accessible={false}
-              />
+            <View className="items-center rounded-card bg-accent-soft py-2">
+              <EmptyScene name="invite" size={116} on="accentSoft" />
             </View>
             <View className="gap-3 px-2 pb-2">
               <View className="flex-row items-center gap-3">

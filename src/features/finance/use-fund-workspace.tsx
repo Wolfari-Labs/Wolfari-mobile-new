@@ -167,7 +167,7 @@ export function useFundWorkspace(trip: Trip | undefined, tripId: string) {
 
   const sheets = (
     <>
-      {form && <FinanceForm spec={form} busy={operation.busy} onSubmit={operation.run} onClose={() => setForm(undefined)} />}
+      {form && <FinanceForm spec={form} busy={operation.busy} onSubmit={(input) => operation.submitForm(input)} onClose={() => setForm(undefined)} />}
       {instruction && (
         <InstructionSheet
           contributionId={instruction.id}

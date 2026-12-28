@@ -291,7 +291,7 @@ export default function TripOverviewScreen() {
             <FlyIn>
               <View className="h-[180px] overflow-hidden rounded-card bg-surface-muted">
                 <TripCover trip={trip} style={{ position: "absolute", inset: 0 }} />
-                <LinearGradient colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.6)"]} locations={[0.35, 1]} style={{ position: "absolute", inset: 0 }} />
+                <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.6)"]} locations={[0.35, 1]} style={{ position: "absolute", inset: 0 }} />
                 <View className="absolute bottom-3 left-3.5 flex-row gap-1.5">
                   {left && (
                     <Pill>

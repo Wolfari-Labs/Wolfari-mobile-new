@@ -70,7 +70,16 @@ export function regionBbox(region: MapRegion) {
     clamp(region.longitude - lon, 180), clamp(region.latitude - lat, 90),
     clamp(region.longitude + lon, 180), clamp(region.latitude + lat, 90),
   ];
-  return box.map((value) => value.toFixed(5)).join(",");
+  const rounded = box.map((value) => Number(value.toFixed(5)));
+  for (const axis of [0, 1]) {
+    // The Gateway subtracts parsed doubles and rejects even 2.000000000000002°.
+    if (rounded[axis + 2] - rounded[axis] > 2) rounded[axis + 2] -= 0.00001;
+    if (rounded[axis + 2] <= rounded[axis]) {
+      if (rounded[axis] > 0) rounded[axis] -= 0.00001;
+      else rounded[axis + 2] += 0.00001;
+    }
+  }
+  return rounded.map((value) => value.toFixed(5)).join(",");
 }
 
 /** A frame that shows every point with some margin (or the default centre). */

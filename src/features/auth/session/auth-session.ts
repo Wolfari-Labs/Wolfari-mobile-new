@@ -32,6 +32,7 @@ export function createAuthSession({ storage, login, refresh, logout, web = false
   let expiresAt = 0;
   let refreshToken: string | undefined;
   let generation = 0;
+  let refreshInterrupted = false;
   let refreshing: { generation: number; promise: Promise<string> } | null = null;
   let restoring: Promise<void> | null = null;
   let signingOut: Promise<void> | null = null;
@@ -64,6 +65,7 @@ export function createAuthSession({ storage, login, refresh, logout, web = false
       }
     });
     if (generation !== expectedGeneration) throw new Error("Phiên đăng nhập đã thay đổi.");
+    refreshInterrupted = false;
     tokens = value;
     refreshToken = value.refresh_token;
     expiresAt = now() + value.expires_in * 1000;
@@ -71,12 +73,13 @@ export function createAuthSession({ storage, login, refresh, logout, web = false
     return value.access_token;
   }
 
-  async function clearLocalSession() {
+  async function clearLocalSession(message: string | null = null) {
     generation++;
     tokens = null;
     refreshToken = undefined;
     expiresAt = 0;
-    update({ status: "guest", profile: null, error: null });
+    refreshInterrupted = false;
+    update({ status: "guest", profile: null, error: message });
     await enqueueStorage(() => storage.clear());
   }
 
@@ -88,7 +91,14 @@ export function createAuthSession({ storage, login, refresh, logout, web = false
         const value = await refresh(refreshToken);
         return await accept(value, currentGeneration);
       } catch (error) {
-        if (generation === currentGeneration && unauthorized(error)) await clearLocalSession();
+        if (generation === currentGeneration) {
+          if (unauthorized(error)) {
+            await clearLocalSession(refreshInterrupted ? "Kết nối bị gián đoạn khi gia hạn phiên. Hãy đăng nhập lại để tiếp tục." : null);
+          } else {
+            // The server may have rotated the token before its response was lost.
+            refreshInterrupted = true;
+          }
+        }
         throw error;
       } finally {
         if (refreshing?.generation === currentGeneration) refreshing = null;
@@ -134,12 +144,14 @@ export function createAuthSession({ storage, login, refresh, logout, web = false
     },
 
     async signIn(input: LoginInput) {
+      if (restoring) throw new Error("Đang khôi phục phiên đăng nhập. Vui lòng chờ.");
       const currentGeneration = ++generation;
       return accept(await login(input), currentGeneration);
     },
 
     /** Starts the session from another sign-in request, such as Google's. */
     async signInWith(request: () => Promise<AuthTokens>) {
+      if (restoring) throw new Error("Đang khôi phục phiên đăng nhập. Vui lòng chờ.");
       const currentGeneration = ++generation;
       return accept(await request(), currentGeneration);
     },

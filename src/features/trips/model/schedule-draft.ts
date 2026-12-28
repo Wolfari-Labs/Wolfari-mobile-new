@@ -90,6 +90,16 @@ export function placeInDay(dayItems: readonly Activity[], movedId: string): stri
   return next;
 }
 
+/** Dragging uses exact start/end times, even outside the auto-scheduler's duration range. */
+export function dragMinutes(item: Activity, original: Activity | undefined, fallback: (item: Activity) => number) {
+  const timed = item.starts_at ? item : original;
+  if (timed?.starts_at && timed.ends_at) {
+    const duration = Date.parse(timed.ends_at) - Date.parse(timed.starts_at);
+    if (duration > 0) return duration / 60_000;
+  }
+  return fallback(item);
+}
+
 /**
  * Reordering one day keeps its times where they are: the first activity of the new order starts at
  * the first time, and so on. Each keeps its own length (`minutes`). Only changed ones are returned.

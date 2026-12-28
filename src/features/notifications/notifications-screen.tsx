@@ -202,7 +202,7 @@ function Inbox({ userId, filter, setFilter }: { userId?: string; filter: Filter;
                 accessibilityRole="button"
                 disabled={busy}
                 onPress={() => void readAll()}
-                className={cn("h-9 flex-row items-center gap-1.5 rounded-full px-3 active:bg-primary-soft", busy && "opacity-50")}
+                className={cn("min-h-12 flex-row items-center gap-1.5 rounded-full px-3 active:bg-primary-soft", busy && "opacity-50")}
               >
                 <CheckCheck size={16} color={colors.primary} />
                 <Text className="font-sans-semibold text-[14px] text-primary">Đọc hết</Text>

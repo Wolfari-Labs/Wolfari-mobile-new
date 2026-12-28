@@ -2,9 +2,10 @@ import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import { ShieldCheck } from "lucide-react-native";
 import { useCallback, useRef, useState } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { Camera, CircleAlert, Mail, Trash2, UserRound } from "@/shared/ui/brand-lucide";
+import { pickedImageForm } from "@/shared/files/upload-part";
 import { useApi } from "@/shared/api/use-api";
 import { useCommand } from "@/shared/hooks/use-command";
 import { useResource } from "@/shared/hooks/use-resource";
@@ -79,14 +80,7 @@ function ProfileForm({ resource, onReplace }: { resource: ReturnType<typeof useR
     const input = { full_name: trimmed, expected_version: baseVersion };
     const result = await command.run({ ...input, photo: photo?.uri ?? photo }, async () => {
       if (photo && !uploaded.current) {
-        const body = new FormData();
-        if (Platform.OS === "web") {
-          if (!photo.file) throw new Error("Chưa thể đọc ảnh đã chọn. Hãy chọn lại.");
-          body.append("file", photo.file);
-        } else {
-          // React Native's multipart implementation accepts a local URI descriptor.
-          body.append("file", { uri: photo.uri, type: photo.mimeType, name: photo.mimeType === "image/png" ? "avatar.png" : "avatar.jpg" } as unknown as Blob);
-        }
+        const body = pickedImageForm(photo);
         uploaded.current = (await api.account.uploadAvatar(body)).object_key;
       }
       return api.request<Profile>("/me", {

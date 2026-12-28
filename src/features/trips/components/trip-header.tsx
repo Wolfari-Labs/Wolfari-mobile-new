@@ -66,15 +66,18 @@ export function TripHeader({ trip, plan }: { trip: Trip; plan: Plan }) {
         <Text accessibilityRole="header" numberOfLines={1} className="flex-1 font-sans-extrabold text-[19px] tracking-[-0.4px] text-ink">
           {trip.name}
         </Text>
-        <Press
-          accessibilityRole="button"
-          accessibilityLabel="Mời bạn đồng hành"
-          onPress={() => router.push({ pathname: "/trip/[id]/invite", params: { id: trip.id } })}
-          face="h-9 flex-row items-center gap-1.5 rounded-full bg-primary px-3"
-        >
-          <UserPlus size={16} color={colors.primaryForeground} />
-          <Text className="font-sans-semibold text-[14px] text-primary-foreground">Mời</Text>
-        </Press>
+        {trip.lifecycle !== "ARCHIVED" && (trip.permissions.can_invite ?? trip.current_membership.role === "OWNER") && (
+          <Press
+            className="min-h-12"
+            accessibilityRole="button"
+            accessibilityLabel="Mời bạn đồng hành"
+            onPress={() => router.push({ pathname: "/trip/[id]/invite", params: { id: trip.id } })}
+            face="h-9 flex-row items-center gap-1.5 rounded-full bg-primary px-3"
+          >
+            <UserPlus size={16} color={colors.primaryForeground} />
+            <Text className="font-sans-semibold text-[14px] text-primary-foreground">Mời</Text>
+          </Press>
+        )}
         <IconButton icon={Ellipsis} label="Cài đặt chuyến đi" variant="ghost" size={36} onPress={() => router.push({ pathname: "/trip/[id]/settings", params: { id: trip.id } })} />
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-mx-5" contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}>

@@ -9,6 +9,7 @@ export type PackingForm = {
   note: string;
   category: string;
   assignee: string;
+  additional?: string[];
   due: string;
   originalDueAt?: string | null;
 };
@@ -40,9 +41,11 @@ export function packingInput(
   const quantity = form.quantity.trim().replace(",", ".");
   if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(quantity) || Number(quantity) <= 0)
     throw Error("Số lượng phải lớn hơn 0, tối đa 8 chữ số và 2 chữ số thập phân.");
+  const extra = form.additional ?? [];
+  const ids = form.assignee ? [form.assignee, ...extra] : [];
   if (
-    form.assignee &&
-    !context.members.some((member) => member.id === form.assignee && !member.left_at)
+    (!form.assignee && extra.length) || new Set(ids).size !== ids.length ||
+    ids.some((id) => !context.members.some((member) => member.id === id && !member.left_at))
   )
     throw Error("Chọn thành viên đang tham gia để phân công.");
   const due = form.due.trim();
@@ -61,6 +64,7 @@ export function packingInput(
     note: text(form.note, 5000, "Ghi chú"),
     category: text(form.category, 80, "Danh mục"),
     assigned_member_id: form.assignee || null,
+    ...(extra.length ? { additional_member_ids: extra } : {}),
     due_at,
     expected_plan_version: context.planVersion,
   };

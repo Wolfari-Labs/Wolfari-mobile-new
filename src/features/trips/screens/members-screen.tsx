@@ -34,6 +34,7 @@ import {
   toast,
 } from "@/shared/ui";
 import { collectPages } from "../api/pagination";
+import { isActiveLink } from "../model/invite-tickets";
 import { useTrip } from "../hooks/use-trip";
 import { invitationUsesLabel } from "../model/invitation-labels";
 import { memberName } from "../model/member-name";
@@ -229,6 +230,10 @@ export default function MembersScreen() {
                   </View>
                   {canManageInvitation(invitation) && (
                     <View className="flex-row gap-2">
+                      {isActiveLink(invitation) && (
+                        <Button label={invitation.can_view_ticket ? "Xem lại mã mời" : "Tạo mã mới"} icon={Ticket} variant="outline" size="sm" disabled={command.busy}
+                          onPress={() => router.push({ pathname: "/trip/[id]/invite", params: { id, ticketId: invitation.id } })} />
+                      )}
                       {invitation.invitation_type === "EMAIL" && (
                         <Button
                           label="Gửi lại"

@@ -14,6 +14,7 @@ import { MoneyField } from "@/shared/ui/money-field";
 import { money, moneyLabel, statusLabel } from "@/features/finance/extended-model";
 import { historyTimeLabel } from "@/features/finance/history-labels";
 import { useFinanceCommand } from "@/features/finance/use-finance-command";
+import { collectPages } from "@/features/trips/api/pagination";
 import { calendarLabel, dateKey } from "@/features/trips/utils";
 import {
   capabilityLimitLabel,
@@ -54,12 +55,13 @@ export default function PriceWatchScreen() {
 function WatchWorkspace({ id, userId }: { id: string; userId: string }) {
   const api = useApi();
   const trip = useResource(useCallback((signal: AbortSignal) => api.trips.get(id, signal), [api, id]), !!id && !!userId);
-  const list = useResource(useCallback((signal: AbortSignal) => api.priceWatch.list(id, null, signal), [api, id]), !!trip.data);
+  const list = useResource(useCallback((signal: AbortSignal) => collectPages((cursor) => api.priceWatch.list(id, cursor, signal), signal), [api, id]), !!trip.data);
   // Until the server answers the form offers only what both real sources accept.
   const sources = useResource(useCallback((signal: AbortSignal) => api.priceWatch.capabilities(signal), [api]), !!trip.data);
   const caps = sources.data ?? LIVE_SOURCE_CAPABILITIES;
   const sourceUnavailable = sources.data?.available === false;
   const [editing, setEditing] = useState<{ watch?: Watch }>();
+  const [reviewedKey, setReviewedKey] = useState<string>();
   const [stopping, setStopping] = useState<Watch>();
   const [selectedId, setSelectedId] = useState<string>();
   const [draft, setDraft] = useState<{ key: string; value: string }>();
@@ -73,7 +75,7 @@ function WatchWorkspace({ id, userId }: { id: string; userId: string }) {
   const command = useFinanceCommand(userId, id, "watch", refresh);
 
   const rank = (w: Watch) => (w.status === "ACTIVE" ? 0 : w.status === "PAUSED" ? 1 : 4) + (w.user_id === userId ? 0 : 2);
-  const watches = [...(list.data?.items ?? [])].sort((a, b) => rank(a) - rank(b));
+  const watches = [...(list.data ?? [])].sort((a, b) => rank(a) - rank(b));
   const writable = !!trip.data && !trip.data.current_membership.left_at && trip.data.lifecycle !== "ARCHIVED" && !trip.error && !list.error && !list.loading;
   const selected = watches.find((w) => w.id === selectedId) ?? watches[0];
   const own = selected?.user_id === userId;
@@ -129,11 +131,20 @@ function WatchWorkspace({ id, userId }: { id: string; userId: string }) {
       <ResourceState loading={list.loading} error={list.error} hasData={!!list.data} onRetry={() => void list.reload()} />
       {command.message && <Callout tone="warning">{command.message}</Callout>}
       {command.pending && (
-        <Callout tone="warning">
-          {`Yêu cầu “${command.pending.label}” chưa có kết quả.`}
-        </Callout>
+        <View className="gap-2">
+          <Callout tone="warning">
+            {`Chưa rõ kết quả “${command.pending.label}”. Tải lại danh sách để đối chiếu hoặc gửi lại đúng yêu cầu cũ.`}
+          </Callout>
+          <Button label="Tải lại để đối chiếu" size="md" variant="outline" disabled={command.busy || list.loading} onPress={async () => {
+            const key = command.pending?.key;
+            if (await refresh()) setReviewedKey(key);
+          }} />
+          <Button label="Gửi lại yêu cầu cũ" size="md" variant="secondary" loading={command.busy} disabled={list.loading} onPress={() => void command.retry()} />
+          {reviewedKey === command.pending.key && list.data && !list.error && (
+            <Button label="Đã đối chiếu, đóng yêu cầu" size="md" variant="ghost" disabled={command.busy || list.loading} onPress={() => void command.acknowledgeWatch()} />
+          )}
+        </View>
       )}
-      {command.pending && <Button label="Kiểm tra lại yêu cầu" size="md" variant="outline" loading={command.busy} onPress={() => void command.check()} />}
       {error && (
         <Callout icon={CircleAlert} tone="danger" live>
           {error}

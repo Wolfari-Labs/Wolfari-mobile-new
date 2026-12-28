@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView, type WebViewProps } from "react-native-webview";
 
+import { release } from "../../../map-vn/basemap.mjs";
 import { MAP_TONES, ROUTE_COLORS, type TripMapProps } from "./trip-map.types";
 
 export type { MapPoint, MapRoute } from "./trip-map.types";
@@ -13,7 +14,7 @@ export type { MapPoint, MapRoute } from "./trip-map.types";
 // MapLibre runs without a Google Maps key on both native platforms.
 export const mapAvailable = true;
 
-/** The page's address. OpenStreetMap's tiles, the fallback, are refused to pages that have none. */
+/** The bundled map uses the Wolfari origin for its network requests. */
 const PAGE_URL = "https://wolfari.thepiece.io.vn/";
 
 let page: Promise<string> | undefined;
@@ -22,7 +23,9 @@ function loadPage() {
   page ??= (async () => {
     const [asset] = await Asset.loadAsync(require("../../../../assets/map/trip-map.html"));
     if (!asset.localUri) throw Error("Map page unavailable");
-    return new File(asset.localUri).text();
+    const html = await new File(asset.localUri).text();
+    if (!html.includes(`"wolfari:release":"${release}"`)) throw Error("Outdated map page");
+    return html;
   })().catch((error) => {
     page = undefined;
     throw error;
@@ -96,7 +99,7 @@ export function TripMap({ points, selectedId, onSelect, route, mapType = "standa
 
   return (
     <View style={[styles.container, { height }]} accessibilityLabel="Bản đồ các địa điểm của hành trình">
-      {!!html && (
+      {!!html && !failed && (
         <WebView<WebViewProps>
           key={attempt}
           ref={view}

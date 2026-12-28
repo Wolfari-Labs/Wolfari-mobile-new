@@ -226,10 +226,16 @@ export function createTripsApi(client: ApiClient) {
       `/trips/${id(trip.id)}/members/${id(memberId)}`, write("DELETE", { reason: reason.trim(), expected_membership_revision: trip.membership_revision }, key),
     ),
     operation: (operationId: string, signal?: AbortSignal) => client.request<MembershipOperation>(`/operations/${id(operationId)}`, { signal }),
-    /** maxUses > 1 makes a group link: one code for several people (server allows up to 50). */
-    inviteLink: (trip: Trip, key: string, maxUses = 1) => client.request<InvitationResult>(
+    invitationTicket: (tripId: string, invitationId: string, signal?: AbortSignal) =>
+      client.request<InvitationResult>(`/trips/${id(tripId)}/invitations/${id(invitationId)}/ticket`, { signal }),
+    inviteLink: (trip: Trip, key: string, maxUses = 1, replaces?: Pick<Invitation, "id" | "version">) => client.request<InvitationResult>(
       `/trips/${id(trip.id)}/invitations`,
-      write("POST", { invitation_type: "LINK", expected_membership_revision: trip.membership_revision, ...(maxUses > 1 ? { max_uses: maxUses } : {}) }, key),
+      write("POST", {
+        invitation_type: "LINK",
+        expected_membership_revision: trip.membership_revision,
+        ...(maxUses > 1 ? { max_uses: maxUses } : {}),
+        ...(replaces ? { replaces_invitation_id: replaces.id, expected_invitation_version: replaces.version } : {}),
+      }, key),
     ),
     /** Pending EMAIL invitations sent to my verified email (found even without the email). */
     myInvitations: (signal?: AbortSignal) =>

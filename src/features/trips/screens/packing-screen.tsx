@@ -41,6 +41,8 @@ export default function PackingScreen() {
   const canEdit = !!plan?.permissions.can_edit && !resource.loading && !resource.error;
   const canComplete = !!(plan?.permissions.can_complete ?? plan?.permissions.can_edit) && !resource.loading && !resource.error;
   const myMember = members.data?.find((member) => member.user_id === profile?.id);
+  const allowed = (item: PackingItem) => item.can_change_completion ??
+    (!!plan?.permissions.can_edit || !item.assigned_member_id || item.assigned_member_id === myMember?.id);
   /** What was tapped but is not saved yet: shown at once, and sent to the server one by one. */
   const [wanted, setWanted] = useState<Record<string, boolean>>({});
   const [sending, setSending] = useState(false);
@@ -75,6 +77,16 @@ export default function PackingScreen() {
 
   async function send(item: PackingItem) {
     if (!plan) return;
+    // The previous tick may have refreshed a reassignment while this one was queued.
+    if (!allowed(item)) {
+      setWanted((old) => {
+        const { [item.id]: _cancelled, ...rest } = old;
+        return rest;
+      });
+      setFlights((old) => old.filter((flight) => flight.item !== item.id));
+      toast.info("Phân công đã đổi. Bạn không còn quyền đánh dấu vật dụng này.");
+      return;
+    }
     setSending(true);
     const result = await command.run({ id: item.id, status: item.status, version: plan.plan_version }, (key) => api.trips.completePacking(id, item, plan.plan_version, key));
     const fresh = result && (await resource.reload());
@@ -121,7 +133,7 @@ export default function PackingScreen() {
   }
 
   function toggle(item: PackingItem) {
-    if (!plan || !(canComplete || sending)) return;
+    if (!plan || !(canComplete || sending) || !allowed(item)) return;
     const to = !packed(item);
     if (to) void fly(item.id, done + 1);
     else setFlights((old) => old.filter((flight) => flight.item !== item.id));
@@ -219,6 +231,7 @@ export default function PackingScreen() {
                         <Fold key={item.id} open={shown(item)}>
                           <View className={cn("min-h-[61px] flex-row items-center gap-3 border-t px-4 py-2.5", (first ?? rows[0]) !== item ? "border-border" : "border-transparent")}>
                             <PackingCheck
+                              disabled={!(canComplete || sending) || !allowed(item)}
                               checked={checked}
                               label={`${checked ? "Bỏ đánh dấu" : "Đánh dấu đã xếp"} ${item.name}`}
                               boxRef={(view) => {
@@ -286,15 +299,26 @@ function PackingSheet({
   const { data, api, id } = resource;
   const command = useCommand();
   const [form, setForm] = useState(initial);
+  const [baseVersion] = useState(data?.plan.plan_version);
+  const stale = !!form.id && baseVersion !== data?.plan.plan_version;
+  const blocked = stale || resource.loading || !!resource.error || !data?.plan.permissions.can_edit;
   const [error, setError] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const set = (key: keyof PackingForm, value: string) => {
+  const selected = form.assignee ? [form.assignee, ...(form.additional ?? [])] : [];
+  const all = members.length > 0 && members.every(({ id }) => selected.includes(id));
+  function assign(ids: string[]) {
+    const original = initial.assignee;
+    const primary = ids.includes(original) ? original : (ids[0] ?? "");
+    setForm((old) => ({ ...old, assignee: primary, additional: ids.filter((id) => id !== primary) }));
+    setError(undefined);
+  }
+  const set = (key: Exclude<keyof PackingForm, "additional">, value: string) => {
     setForm((old) => ({ ...old, [key]: value }));
     setError(undefined);
   };
 
   async function save() {
-    if (!data) return;
+    if (!data || blocked) return;
     let input;
     try {
       input = packingInput(form, { members, timezone: data.trip.timezone, planVersion: data.plan.plan_version });
@@ -309,7 +333,7 @@ function PackingSheet({
   }
 
   async function remove() {
-    if (!data || !form.id) return;
+    if (!data || !form.id || blocked) return;
     const itemId = form.id;
     const result = await command.run({ remove: itemId, base: data.plan.plan_version }, (key) => api.trips.removePacking(id, itemId, data.plan.plan_version, key));
     if (!result) return;
@@ -324,14 +348,19 @@ function PackingSheet({
       onClose={() => !command.busy && onClose()}
       title={form.id ? "Sửa vật dụng" : "Thêm vật dụng"}
       footer={
-        confirmDelete ? (
+        stale ? (
           <>
-            <Button label="Xóa vật dụng này" variant="danger" loading={command.busy} onPress={() => void remove()} />
+            <Callout tone="warning">Kế hoạch đã thay đổi khi bạn đang sửa. Đóng bản nháp và mở lại vật dụng để kiểm tra thông tin mới.</Callout>
+            <Button label="Đóng bản nháp" variant="outline" disabled={command.busy} onPress={onClose} />
+          </>
+        ) : confirmDelete ? (
+          <>
+            <Button label="Xóa vật dụng này" variant="danger" disabled={blocked} loading={command.busy} onPress={() => void remove()} />
             <Button label="Giữ lại" variant="outline" disabled={command.busy} onPress={() => setConfirmDelete(false)} />
           </>
         ) : (
           <>
-            <Button label={form.id ? "Lưu thay đổi" : "Thêm vào hành lý"} loading={command.busy} onPress={() => void save()} />
+            <Button label={form.id ? "Lưu thay đổi" : "Thêm vào hành lý"} disabled={blocked} loading={command.busy} onPress={() => void save()} />
             {form.id && <Button label="Xóa" icon={Trash2} variant="dangerSoft" disabled={command.busy} onPress={() => setConfirmDelete(true)} />}
           </>
         )
@@ -367,9 +396,11 @@ function PackingSheet({
           Ai mang?
         </Text>
         <View className="flex-row flex-wrap gap-2">
-          <Chip label="Chưa phân công" selected={!form.assignee} onPress={() => set("assignee", "")} />
+          <Chip label="Chưa phân công" selected={!selected.length} onPress={() => assign([])} />
+          {!!members.length && <Chip label="Chọn tất cả" selected={all} onPress={() => assign(all ? [] : members.map(({ id }) => id))} />}
           {members.map((member) => (
-            <Chip key={member.id} label={memberName(member, selfUserId)} selected={form.assignee === member.id} onPress={() => set("assignee", member.id)} />
+            <Chip key={member.id} label={memberName(member, selfUserId)} selected={selected.includes(member.id)}
+              onPress={() => assign(selected.includes(member.id) ? selected.filter((id) => id !== member.id) : [...selected, member.id])} />
           ))}
         </View>
       </View>

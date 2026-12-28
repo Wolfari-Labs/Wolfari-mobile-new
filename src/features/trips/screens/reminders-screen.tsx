@@ -8,7 +8,7 @@ import type { PersonalReminder } from "@/features/notifications/api";
 import { errorMessage } from "@/shared/api/errors";
 import { useCommand } from "@/shared/hooks/use-command";
 import { useResource } from "@/shared/hooks/use-resource";
-import { Badge, Button, Callout, Card, Chip, DateTimeField, IconTile, ResourceState, Screen, Segmented, Text, TextField, TopBar, toast, type Tone } from "@/shared/ui";
+import { Badge, Button, Callout, Card, Chip, DateTimeField, IconTile, ResourceState, Screen, Segmented, Sheet, Text, TextField, TopBar, toast, type Tone } from "@/shared/ui";
 import { Disclosure } from "@/shared/ui/disclosure";
 import { useTrip } from "../hooks/use-trip";
 import { defaultReminderTime, reminderInput, reminderPresets, reminderSources, type ReminderSource } from "../model/reminders";
@@ -36,6 +36,7 @@ export default function RemindersScreen() {
   const [time, setTime] = useState("");
   const [preset, setPreset] = useState("custom");
   const [error, setError] = useState<string>();
+  const [cancelling, setCancelling] = useState<PersonalReminder>();
   const [shown, setShown] = useState(PAGE);
 
   const tz = data?.trip.timezone ?? "Asia/Ho_Chi_Minh";
@@ -90,6 +91,7 @@ export default function RemindersScreen() {
   async function cancel(row: PersonalReminder) {
     clearFeedback();
     const result = await command.run({ cancel: row.id }, () => api.notifications.cancelReminder(id, row.id));
+    setCancelling(undefined);
     if (result) {
       toast.info("Đã hủy lịch nhắc.");
       await reminders.reload();
@@ -120,7 +122,7 @@ export default function RemindersScreen() {
 
       <ResourceState loading={reminders.loading} error={reminders.error} hasData={!!reminders.data} onRetry={() => void reminders.reload()} />
       {upcoming.map((row) => (
-        <ReminderRow key={row.id} row={row} label={labelOf(row)} tz={tz} busy={command.busy} onCancel={() => void cancel(row)} />
+        <ReminderRow key={row.id} row={row} label={labelOf(row)} tz={tz} busy={command.busy} onCancel={() => setCancelling(row)} />
       ))}
 
       {archived && <Callout tone="neutral">Chuyến đi đã lưu trữ. Bạn vẫn xem lại được các lịch nhắc đã đặt.</Callout>}
@@ -262,6 +264,17 @@ export default function RemindersScreen() {
           ))}
         </>
       )}
+      <Sheet
+        open={!!cancelling}
+        title="Hủy lịch nhắc?"
+        onClose={() => !command.busy && setCancelling(undefined)}
+        footer={<>
+          <Button label="Hủy lịch nhắc" variant="danger" loading={command.busy} onPress={() => cancelling && void cancel(cancelling)} />
+          <Button label="Giữ lại" variant="outline" disabled={command.busy} onPress={() => setCancelling(undefined)} />
+        </>}
+      >
+        {cancelling && <Text>{`Bạn sẽ không nhận được lời nhắc “${labelOf(cancelling)}” vào ${timeLabel(cancelling.remind_at, tz)} ngày ${dateLabel(cancelling.remind_at, tz)}.`}</Text>}
+      </Sheet>
       <Disclosure
         title="Khi kế hoạch thay đổi"
         points={["Lịch nhắc tự hủy khi mục đã hoàn thành, đổi giờ, chuyến đi được lưu trữ hoặc bạn rời nhóm.", "“Đã gửi” nghĩa là thông báo đã vào hộp thư; push phụ thuộc cài đặt thiết bị."]}

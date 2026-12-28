@@ -75,6 +75,8 @@ export function createCommandJournal(storage: JournalStorage, scope: string) {
             !retry &&
             error instanceof ApiError &&
             ((error.status >= 400 && error.status < 500 && ![408, 425, 429].includes(error.status)) ||
+              (saved.kind === 'watch' && error.status === 429 &&
+                ['MEMBER_ACTIVE_WATCH_LIMIT', 'TRIP_ACTIVE_WATCH_LIMIT'].includes(error.reason ?? '')) ||
               (saved.kind === 'watch' && error.status === 503 && error.reason === 'PRICE_PROVIDER_NOT_CONFIGURED')) &&
             !error.retryable
           )

@@ -1,13 +1,16 @@
 import * as Clipboard from "expo-clipboard";
 import * as Linking from "expo-linking";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { Check, Copy } from "lucide-react-native";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Share, View } from "react-native";
 
 import { CircleAlert, CircleCheck, Mail, RefreshCw, Share2, Ticket } from "@/shared/ui/brand-lucide";
 import { useCommand } from "@/shared/hooks/use-command";
 import { Badge, Button, Callout, Card, EmptyScene, EmptyState, Heading, ResourceState, Screen, Segmented, Text, TextField, TopBar, toast } from "@/shared/ui";
+import { useResource } from "@/shared/hooks/use-resource";
+import { collectPages } from "../api/pagination";
+import { isActiveLink, isCurrentTicket } from "../model/invite-tickets";
 import { InviteQr } from "../components/invite-qr";
 import { useTrip } from "../hooks/use-trip";
 import { GROUP_LINK_USES, invitationUsesLabel } from "../model/invitation-labels";
@@ -49,15 +52,33 @@ export default function InviteScreen() {
   const [audience, setAudience] = useState<"GROUP" | "ONE">("GROUP");
   const [email, setEmail] = useState("");
   const [validation, setValidation] = useState<string>();
-  const [result, setResult] = useState<InvitationResult>();
+  const [confirmReplace, setConfirmReplace] = useState(false);
+  const { ticketId } = useLocalSearchParams<{ ticketId?: string }>();
+  const [viewing, setViewing] = useState<string | undefined>(ticketId);
+  const [created, setCreated] = useState<InvitationResult>();
   const [copied, setCopied] = useState(false);
   const [shareError, setShareError] = useState<string>();
-  const code = result?.join_code;
   const archived = data?.trip.lifecycle === "ARCHIVED";
   // Only the Owner invites (SRS FR-TR03); the server decides through can_invite.
   const allowed = !!data && !archived && (data.trip.permissions.can_invite ?? data.trip.current_membership.role === "OWNER");
   const uses = audience === "GROUP" ? GROUP_LINK_USES : 1;
   const writable = allowed && !resource.loading && !resource.error;
+  const links = useResource(useCallback(async (signal: AbortSignal) => {
+    const items = await collectPages((cursor) => api.trips.invitations(id, cursor, signal), signal);
+    return items.filter(isActiveLink);
+  }, [api, id]), allowed && !created && kind === "LINK");
+  const selected = links.data?.find((item) => item.id === viewing);
+  const check = useResource(useCallback(async (signal: AbortSignal) => {
+    if (!viewing) return;
+    const ticket = await api.trips.invitationTicket(id, viewing, signal);
+    if (isCurrentTicket(ticket, id, viewing)) return ticket;
+  }, [api, id, viewing]), allowed && !!selected?.can_view_ticket);
+  const legacy = !!selected && !links.loading && !links.error && !selected.can_view_ticket;
+  const result: InvitationResult | undefined = viewing
+    ? legacy ? { invitation: selected }
+      : !links.loading && !links.error && !check.loading && !check.error && selected && check.data?.invitation.id === viewing ? check.data : undefined
+    : created;
+  const code = result?.join_code;
 
   async function copy() {
     if (!code) return;
@@ -89,28 +110,51 @@ export default function InviteScreen() {
       { kind, email: kind === "EMAIL" ? address : undefined, uses: kind === "LINK" ? uses : undefined, revision: data.trip.membership_revision },
       (key) => (kind === "EMAIL" ? api.trips.invite(data.trip, address, key) : api.trips.inviteLink(data.trip, key, uses)),
     );
-    if (response) {
-      setResult(response);
-      setCopied(false);
-    }
+    if (response) showCreated(response);
   }
 
-  /** The secret code is returned only once; a new code means revoking this one first. */
+  function showCreated(next: InvitationResult) {
+    reset();
+    if (next.invitation.can_view_ticket) {
+      // Resolve through the same owner read after creation, retry, and returning to this screen.
+      setViewing(next.invitation.id);
+      void links.reload();
+    } else setCreated(next);
+  }
+
   async function regenerate() {
-    if (!result || !writable) return;
+    if (!data || !result || !writable) return;
     const old = result.invitation;
-    const revoked = await command.run({ revoke: old.id, version: old.version }, (key) => api.trips.manageInvitation(id, old, "revoke", key));
-    if (!revoked) return;
-    const fresh = await resource.reload();
-    if (!fresh) return;
-    const keepUses = old.max_uses ?? 1;
-    const next = await command.run({ kind: "LINK", replaces: old.id, uses: keepUses, revision: fresh.trip.membership_revision }, (key) => api.trips.inviteLink(fresh.trip, key, keepUses));
-    setResult(next ?? undefined);
-    setCopied(false);
+    // Joining changes both the membership revision and the invitation version.
+    const [fresh, activeLinks] = await Promise.all([
+      resource.reload(),
+      collectPages((cursor) => api.trips.invitations(id, cursor)).catch(() => undefined),
+    ]);
+    if (!fresh || !activeLinks) {
+      toast.error("Chưa tải được thông tin nhóm. Hãy thử lại.");
+      return;
+    }
+    const current = activeLinks.find((entry) => entry.id === old.id);
+    if (!current || current.invitation_type !== "LINK" || current.status === "REVOKED") {
+      reset();
+      void links.reload();
+      toast.info("Mã này đã được thu hồi. Hãy kiểm tra các mã hiện có.");
+      return;
+    }
+    const replacement = isActiveLink(current) ? current : undefined;
+    const keepUses = (old.max_uses ?? 1) > 1 ? GROUP_LINK_USES : 1;
+    const next = await command.run(
+      { kind: "LINK", replaces: replacement?.id, version: current.version, uses: keepUses, revision: fresh.trip.membership_revision },
+      (key) => api.trips.inviteLink(fresh.trip, key, keepUses, replacement),
+    );
+    if (next) showCreated(next);
   }
 
   function reset() {
-    setResult(undefined);
+    command.clearError();
+    setConfirmReplace(false);
+    setViewing(undefined);
+    setCreated(undefined);
     setEmail("");
     setCopied(false);
     setShareError(undefined);
@@ -119,9 +163,9 @@ export default function InviteScreen() {
   return (
     <Screen
       refreshing={resource.loading && !!data}
-      onRefresh={resource.reload}
+      onRefresh={() => Promise.all([resource.reload(), links.reload(), check.reload()])}
       footer={
-        allowed && !result ? (
+        allowed && !result && !viewing ? (
           <Button label={kind === "EMAIL" ? "Gửi lời mời" : "Tạo mã mời"} icon={kind === "EMAIL" ? Mail : Ticket} loading={command.busy} disabled={!writable} onPress={() => void submit()} />
         ) : undefined
       }
@@ -154,20 +198,33 @@ export default function InviteScreen() {
               <Callout icon={CircleAlert} tone="danger" live>
                 {command.error}
               </Callout>
-              <Button label="Cập nhật thông tin nhóm" size="sm" variant="outline" onPress={() => void resource.reload()} />
+              <Button label="Cập nhật thông tin nhóm" size="sm" variant="outline" onPress={() => { void resource.reload(); void links.reload(); void check.reload(); }} />
             </View>
           )}
 
-          {result ? (
+          {viewing && !result ? (
+            <>
+              <ResourceState loading={links.loading || check.loading} error={links.error ?? check.error} hasData={false} onRetry={() => void (links.error ? links.reload() : check.reload())} />
+              {!links.loading && !links.error && !check.loading && !check.error && <Callout tone="warning">Phiếu mời không còn khả dụng.</Callout>}
+              <Button label="Quay lại" variant="outline" onPress={reset} />
+            </>
+          ) : result && (legacy || confirmReplace) ? (
+            <Card className="gap-4 p-4">
+              {legacy && <Text>Mã này được tạo trước khi có tính năng xem lại.</Text>}
+              <Text>Mã và link cũ sẽ ngừng hoạt động.</Text>
+              <Button label="Xác nhận tạo mã mới" loading={command.busy} disabled={!writable} onPress={() => void regenerate()} />
+              <Button label="Hủy" variant="outline" disabled={command.busy} onPress={() => legacy ? reset() : setConfirmReplace(false)} />
+            </Card>
+          ) : result ? (
             <>
               <Callout icon={CircleCheck} tone="success" live>
-                {`${result.invitation.email ? `Lời mời cho ${result.invitation.email}` : "Mã mời"} đã được tạo. Hết hạn ${dateLabel(result.invitation.expires_at)}.`}
+                {result.invitation.email ? `Đã mời ${result.invitation.email}.` : `Hết hạn ${dateLabel(result.invitation.expires_at)}.`}
               </Callout>
               {code ? (
                 <Card className="gap-4 border-2 border-dashed border-primary p-5">
                   <View className="flex-row flex-wrap items-center gap-2">
                     <Text weight="bold" className="flex-1">
-                      Mã mời vào nhóm
+                      Mã mời
                     </Text>
                     <Badge label={invitationUsesLabel(result.invitation)} tone="info" />
                   </View>
@@ -176,9 +233,6 @@ export default function InviteScreen() {
                   </Text>
                   {/* Any phone camera opens the web invitation page (https) carrying the code. */}
                   <InviteQr value={result.share_link ?? Linking.createURL("/invitation", { queryParams: { code } })} label={`Mã QR lời mời ${code}`} />
-                  <Text size="sm" tone="muted" className="text-center">
-                    Bạn ngồi cạnh có thể quét QR bằng camera điện thoại.
-                  </Text>
                   <View className="flex-row gap-2">
                     <Button label="Chia sẻ" icon={Share2} className="flex-1" onPress={() => void share()} />
                     <Button label={copied ? "Đã chép" : "Sao chép"} icon={copied ? Check : Copy} variant="outline" className="flex-1" onPress={() => void copy()} />
@@ -191,12 +245,12 @@ export default function InviteScreen() {
                   <Steps />
                 </Card>
               ) : (
-                result.invitation.invitation_type === "LINK" && <Callout tone="warning">Máy chủ không trả lại mã ở lần này. Hãy tạo mã mới; mã cũ sẽ được thu hồi.</Callout>
+                result.invitation.invitation_type === "LINK" && <Callout tone="warning">Không thể xem lại mã mời này.</Callout>
               )}
               {result.invitation.invitation_type === "LINK" && (
-                <Button label="Tạo mã mới (thu hồi mã này)" icon={RefreshCw} variant="outline" loading={command.busy} disabled={!writable} onPress={() => void regenerate()} />
+                <Button label="Tạo mã mới" icon={RefreshCw} variant="outline" disabled={!writable || command.busy} onPress={() => setConfirmReplace(true)} />
               )}
-              <Button label="Mời thêm người khác" variant="secondary" disabled={command.busy} onPress={reset} />
+              <Button label={code ? "Ẩn phiếu mời" : "Mời thêm người khác"} variant="secondary" disabled={command.busy} onPress={reset} />
               <Button label="Xem bạn đồng hành" variant="link" onPress={() => router.replace({ pathname: "/trip/[id]/members", params: { id } })} />
             </>
           ) : (
@@ -226,13 +280,18 @@ export default function InviteScreen() {
                   autoCapitalize="none"
                   keyboardType="email-address"
                   autoComplete="email"
-                  placeholder="banbe@email.com"
+                  placeholder="email@example.com"
                   editable={!command.busy}
                   error={validation}
                   hint="Wolfari gửi email kèm liên kết. Người nhận đăng nhập bằng đúng email này để nhận lời."
                 />
               ) : (
                 <Card className="gap-4 p-4">
+                  <ResourceState loading={links.loading} error={links.error} hasData={!!links.data} onRetry={() => void links.reload()} />
+                  {links.data?.map((entry) => (
+                    <Button key={entry.id} label={`${entry.can_view_ticket ? "Xem lại mã mời" : "Tạo mã mới"} · ••••-${entry.code_hint ?? "••••"}`}
+                      icon={Ticket} variant="outline" disabled={!writable || command.busy || links.loading} onPress={() => setViewing(entry.id)} />
+                  ))}
                   <Segmented
                     label="Ai dùng mã"
                     options={[
@@ -244,8 +303,8 @@ export default function InviteScreen() {
                   />
                   <Text size="sm" tone="muted">
                     {audience === "GROUP"
-                      ? `Một mã cho cả nhóm, như link nhóm chat: tối đa ${GROUP_LINK_USES} người, mỗi tài khoản vào một lần. Ai có mã còn hạn đều có thể vào.`
-                      : "Mã chỉ dùng cho một người. Chỉ gửi cho người bạn muốn mời."}
+                      ? "Dùng chung link hoặc mã đến khi hết hạn hoặc bị thu hồi."
+                      : "Chỉ người đầu tiên dùng link hoặc mã được tham gia."}
                   </Text>
                   <Steps />
                 </Card>

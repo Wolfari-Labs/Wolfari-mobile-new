@@ -17,6 +17,10 @@ export function isCollection(value: unknown): value is CollectionDraft {
 export function normalizeText(value: string) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase().trim();
 }
+export function matchesTripName(value: string, actual: string) {
+  const clean = (name: string) => normalizeText(name).replace(/\s+/g, " ");
+  return !!clean(value) && clean(value) === clean(actual);
+}
 export function money(value: string): number | null {
   if (!/^\d{1,12}$/.test((value ?? "").trim())) return null;
   const number = Number(value);

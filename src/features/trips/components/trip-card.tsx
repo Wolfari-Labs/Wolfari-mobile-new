@@ -30,6 +30,7 @@ export function useCardFlight(trip: Trip, { radius, plane }: { radius: number; p
       const box = { x, y, width, height };
       // The clouds hide part of the wait, so start reading now.
       primeTrip(api, trip.id);
+      if (!cover.source) return openTrip(trip.id);
       openFromCard({ photo: cover.source, box, radius, plane: plane(box) }, () => openTrip(trip.id));
     });
   return { cover, photo, open };

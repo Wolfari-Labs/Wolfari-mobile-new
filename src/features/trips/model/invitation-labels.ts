@@ -19,5 +19,5 @@ export function invitationUsesLabel(invitation: { max_uses?: number; use_count?:
   return `Mã nhóm · ${invitation.use_count ?? 0}/${max} người đã vào`;
 }
 
-/** People one group code may admit: the server allows 1–50. */
+/** People one group code may admit: the server allows 1–20. */
 export const GROUP_LINK_USES = 20;
