@@ -246,7 +246,7 @@ export default function FundToolsScreen() {
                       {actor.holder && !row.reviewed_at && <Button label="Xử lý ngoại lệ" size="sm" variant="outline" disabled={!editable} onPress={() => ws.open(resolveForm(fund, row))} />}
                     </Card>
                   ))}
-                  {base && !items.length && <EmptyState icon={ShieldAlert} title="Không có gì cần đối soát" body="Các thông báo thanh toán bất thường sẽ hiện ở đây." />}
+                  {base && !items.length && <EmptyState icon={ShieldAlert} title="Không có gì cần đối soát" />}
                 </>
               ) : (
                 <Callout tone="neutral">Chỉ trưởng nhóm và người giữ quỹ xem được đối soát thanh toán.</Callout>

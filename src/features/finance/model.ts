@@ -1,5 +1,22 @@
 import type { Contribution, Destination, Expense, Fund, Refund } from "./types";
 
+/** Never round an exact server balance through the floating-point animation. */
+export function balanceLabel(balance: string, shown: number) {
+  return money(Number.isSafeInteger(Number(balance)) && Number.isSafeInteger(shown) ? String(shown) : balance);
+}
+
+export function contributionSummary(rows: Pick<Contribution, "member_user_id" | "status" | "amount">[], userId: string) {
+  let due = 0n, pending = 0, reported = 0;
+  for (const row of rows) {
+    if (row.member_user_id !== userId) continue;
+    if (row.status === "PENDING") {
+      due += BigInt(row.amount);
+      pending++;
+    } else if (row.status === "TRANSFER_REPORTED") reported++;
+  }
+  return { due, pending, reported };
+}
+
 const maxMoney = "9223372036854775807";
 export function parseMoney(input: string, zero = false): string {
   const value = input.trim();

@@ -134,6 +134,18 @@ export function createOperationController(deps: Dependencies) {
       } catch { update({ error: "Không lưu được yêu cầu. Chưa gửi thay đổi lên máy chủ." }); return false; }
       finally { update({ busy: false }); }
     },
+    async submitForm(command: OperationCommand) {
+      const sent = await this.run(command);
+      if (!sent) throw new Error(snapshot.error ?? "Chưa thể gửi. Hãy kiểm tra yêu cầu trước.");
+      const receipt = snapshot.pending;
+      // Keep uncertain operations in the shared banner. Only a confirmed rejection is safe to edit.
+      if (receipt && operationTerminal(receipt) && !operationCommitted(receipt)) {
+        const reason = snapshot.sendError ?? operationMessage(receipt);
+        await this.acknowledge();
+        throw new Error(reason);
+      }
+      return true;
+    },
     async retry() {
       const pending = snapshot.pending;
       if (snapshot.busy || !pending?.command || operationTerminal(pending) || pending.operation?.state === "NEEDS_REVIEW") return;

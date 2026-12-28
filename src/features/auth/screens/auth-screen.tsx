@@ -12,6 +12,7 @@ import { authApi } from "../api/auth.api";
 import { authErrorMessage } from "../auth-errors";
 import { AuthBack, OrLine, PromptLink } from "../components/auth-parts";
 import { footerGlide, Glide } from "../components/glide";
+import { RegistrationInfo } from "../components/registration-info";
 import { GoogleButton } from "../google/google-button";
 import { googleErrorMessage } from "../google/google-errors";
 import { googleSignInEnabled, requestGoogleCode } from "../google/google-sign-in";
@@ -31,7 +32,7 @@ const home = () => (pendingInvitation.get() ? ("/invitation" as const) : ("/(tab
  */
 export function AuthScreen({ start }: { start: Mode }) {
   const { notice } = useLocalSearchParams<{ notice?: string }>();
-  const { signIn, signInWith, status } = useSession();
+  const { signIn, signInWith, status, error: sessionError } = useSession();
   const { reduceMotion: still } = useAccessibilityPreferences();
   const { height } = useWindowDimensions();
   const [mode, setMode] = useState(start);
@@ -49,7 +50,7 @@ export function AuthScreen({ start }: { start: Mode }) {
   /** Kept apart from `error`: the sign-up page shows it next to the Google button at its top. */
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"form" | "google" | null>(null);
-  const loading = busy !== null;
+  const loading = busy !== null || status === "loading";
   const submitting = useRef(false);
   const mounted = useRef(true);
   const page = useRef<Animated.ScrollView>(null);
@@ -203,6 +204,9 @@ export function AuthScreen({ start }: { start: Mode }) {
           </Glide>
         )}
 
+        {!joining && status === "guest" && sessionError && (
+          <Callout icon={CircleAlert} tone="warning" live>{sessionError}</Callout>
+        )}
         {!joining && notice === "password-updated" && (
           <Glide key="notice" still={still}>
             <Callout icon={CircleCheck} tone="success" live>
@@ -225,6 +229,7 @@ export function AuthScreen({ start }: { start: Mode }) {
             <Text size="sm" tone="muted" className="text-center">
               Khi tiếp tục với Google, bạn đồng ý với Điều khoản sử dụng và Chính sách bảo mật của Wolfari.
             </Text>
+            <RegistrationInfo />
             {googleError && (
               <Callout icon={CircleAlert} tone="danger" live>
                 {googleError}
@@ -329,6 +334,7 @@ export function AuthScreen({ start }: { start: Mode }) {
                 clearFieldError("confirm_password");
               }}
             />
+            <RegistrationInfo />
             <CheckRow
               checked={consent}
               onChange={(value) => {

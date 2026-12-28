@@ -3,6 +3,8 @@ import { ApiError } from "./api-client.ts";
 export function errorMessage(error: unknown, fallback = "Chưa thể hoàn tất. Vui lòng thử lại."): string {
   if (error instanceof ApiError) {
     if (error.code === 'PAYMENT_PROVIDER_NOT_CONFIGURED') return 'Máy chủ chưa cấu hình MoMo Test. Cần bộ khóa sandbox và địa chỉ nhận kết quả thanh toán.';
+    if (error.reason === "MEMBER_ACTIVE_WATCH_LIMIT") return "Bạn đã có 20 theo dõi đang bật trong chuyến này. Hãy tạm dừng hoặc dừng một theo dõi trước.";
+    if (error.reason === "TRIP_ACTIVE_WATCH_LIMIT") return "Chuyến đi đã có 200 theo dõi đang bật. Hãy tạm dừng hoặc dừng bớt trước.";
     if (error.reason === "PROVIDER_QUERY_UNSUPPORTED") return "Nguồn giá vé thật chỉ theo dõi vé một chiều, hạng phổ thông, 1 người lớn. Hãy chỉnh lại chuyến bay.";
     if (error.reason === "PRICE_PROVIDER_NOT_CONFIGURED") return "Máy chủ chưa cấu hình nguồn giá vé thật hoặc chưa bật kiểm tra giá. Vui lòng báo cho quản trị viên.";
     if (error.code === "NETWORK_ERROR") return "Không thể kết nối. Kiểm tra mạng rồi thử lại.";

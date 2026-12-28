@@ -27,6 +27,16 @@ test("shared packing uses membership IDs, exact quantities and Trip-local due da
   assert.throws(() => packingInput({ ...initial, due: "2026-02-30" }, context));
   assert.equal(packingInput({ ...initial, due: "", assignee: "" }, context).due_at, null);
 });
+test("each additional carrier must be a different active membership", () => {
+  const other = { id: "second", user_id: "another" };
+  const group = { ...context, members: [member, other] };
+  const input = packingInput({ ...initial, additional: [other.id] }, group);
+  assert.equal(input.assigned_member_id, member.id);
+  assert.deepEqual(input.additional_member_ids, [other.id]);
+  for (const additional of [[member.id], ["unknown"], [other.id, other.id]])
+    assert.throws(() => packingInput({ ...initial, additional }, group));
+  assert.throws(() => packingInput({ ...initial, assignee: "", additional: [other.id] }, group));
+});
 test("packing commands and policy reads use the versioned Gateway contract", async () => {
   const calls = [];
   const api = createTripsApi({

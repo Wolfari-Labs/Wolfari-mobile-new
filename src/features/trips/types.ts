@@ -29,8 +29,8 @@ export type Activity = {
 };
 export type ActivityInput = { title: string; activity_type: string; description?: string | null; public_description?: string | null; starts_at?: string | null; ends_at?: string | null; scheduled_date?: string | null; selected_location_id?: string | null; position: number; expected_plan_version: number };
 export type SelectedLocation = { id: string; name: string; address: string | null; latitude: string | null; longitude: string | null; provider_place_id?: string | null; source: string; plan_version?: number; metadata?: { attribution?: { text: string; url: string }[] | string } };
-export type PackingItem = { id: string; name: string; quantity: string; unit: string | null; note: string | null; category: string | null; assigned_member_id: string | null; due_at: string | null; status: "TODO" | "COMPLETED"; completed_by_user_id?: string | null; plan_version?: number };
-export type PackingInput = Pick<PackingItem, "name" | "quantity" | "unit" | "note" | "category" | "assigned_member_id" | "due_at"> & { expected_plan_version: number };
+export type PackingItem = { id: string; name: string; quantity: string; unit: string | null; note: string | null; category: string | null; assigned_member_id: string | null; due_at: string | null; status: "TODO" | "COMPLETED"; completed_by_user_id?: string | null; can_change_completion?: boolean; plan_version?: number };
+export type PackingInput = Pick<PackingItem, "name" | "quantity" | "unit" | "note" | "category" | "assigned_member_id" | "due_at"> & { expected_plan_version: number; additional_member_ids?: string[] };
 export type DressCode = { id: string; scope_type: "TRIP" | "DAY" | "ACTIVITY"; plan_date: string | null; activity_id: string | null; label: string; description: string | null; plan_version?: number; reference_image_available?: boolean };
 /** The old Plan entries stay readable. All new writes use the v2 proposal workflow. */
 export type DressOption = {
@@ -61,8 +61,8 @@ export type Plan = { trip_id: string; plan_version: number; export_revision: num
   /** Writers this server offers beyond activities; absent on older backends. */
   capabilities?: { dress_codes_write?: boolean; dress_code_images_write?: boolean; packing_write?: boolean; locations_write?: boolean; locations_reorder?: boolean } };
 /** max_uses > 1 is a group link (one code for several people); older servers omit both counts. */
-export type Invitation = { id: string; trip_id: string; invitation_type: "EMAIL" | "LINK"; email: string | null; status: "PENDING" | "ACCEPTED" | "DECLINED" | "REVOKED" | "EXPIRED"; version: number; expires_at: string; resolved_at: string | null; code_hint?: string | null; invited_by_user_id?: string | null; max_uses?: number; use_count?: number };
-/** join_code (XXXX-XXXX) and share_link (web page …/invitations#code=…) are returned once, at creation. */
+export type Invitation = { id: string; trip_id: string; invitation_type: "EMAIL" | "LINK"; email: string | null; status: "PENDING" | "ACCEPTED" | "DECLINED" | "REVOKED" | "EXPIRED"; version: number; expires_at: string; resolved_at: string | null; code_hint?: string | null; can_view_ticket?: boolean; invited_by_user_id?: string | null; max_uses?: number; use_count?: number };
+/** Creation and explicit owner-only ticket reads may include the shareable code and link. */
 export type InvitationResult = { invitation: Invitation; one_time_link?: string; join_code?: string; share_link?: string };
 export type InvitationPreview = { id: string; trip_name: string; inviter_display_name: string; status: Invitation["status"]; expires_at: string; invitation_type?: "EMAIL" | "LINK" | null; trip_start_at?: string | null; trip_end_at?: string | null };
 export type TravelPlace = { id: string; name: string; address: string; coordinates: { latitude: number; longitude: number }; opening_hours: { weekday: number; opens_at: string; closes_at: string }[] };

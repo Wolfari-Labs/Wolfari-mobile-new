@@ -3,6 +3,7 @@ import { AppState, BackHandler } from "react-native";
 
 import { useApi } from "@/shared/api/use-api";
 import { randomUUID } from "@/shared/operations/operation-id";
+import { scheduleSave } from "../model/schedule-save";
 import { createOrderSession } from "../order-session";
 import type { Activity, Plan, Trip } from "../types";
 import { sortedActivities } from "../utils";
@@ -10,14 +11,13 @@ import { conflictingOrderTimes } from "../model/order-times";
 import { activityMinutes, pathKm, planDay, shortestOrder } from "../model/auto-schedule";
 import type { LatLng } from "../model/place";
 import {
+  dragMinutes,
   keepSlotTimes,
   movedToDay,
   placeInDay,
   sameSchedule,
   scheduleDay,
-  scheduleInput,
   withDraft,
-  withoutTime,
   UNSCHEDULED,
   type ScheduleDraft,
 } from "../model/schedule-draft";
@@ -61,6 +61,8 @@ export function useItineraryEditor({
   const [scheduleTarget, setScheduleTarget] = useState<Activity>();
   const [timeBusy, setTimeBusy] = useState(false);
   const [timeError, setTimeError] = useState<string>();
+  const saving = useRef<ReturnType<typeof scheduleSave> | undefined>(undefined);
+  const [saveConflict, setSaveConflict] = useState(false);
   const dragging = useRef(false);
   const draftCount = Object.keys(drafts).length;
   const dirty = session.dirty() || draftCount > 0;
@@ -71,6 +73,8 @@ export function useItineraryEditor({
    * background read right after confirms it. Polling only runs while editing.
    */
   function start() {
+    saving.current = undefined;
+    setSaveConflict(false);
     setDrafts({});
     setDiscard(false);
     setTimeError(undefined);
@@ -78,7 +82,7 @@ export function useItineraryEditor({
     if (plan) session.reset(plan);
   }
   useEffect(() => {
-    if (!active) return;
+    if (!active || draftCount > 0) return;
     void session.reload();
     const poll = () => {
       if (!dragging.current && (AppState.currentState === "active" || AppState.currentState === null))
@@ -93,7 +97,7 @@ export function useItineraryEditor({
       listener.remove();
       session.cancelRead();
     };
-  }, [active, session]);
+  }, [active, session, draftCount]);
 
   function close() {
     if (busy || dragging.current) return;
@@ -133,13 +137,11 @@ export function useItineraryEditor({
       state.ids,
     ),
   );
-  const locked = busy || state.loading || state.conflict || state.uncertain || !state.plan?.permissions.can_edit;
+  const locked = busy || !!timeError || state.loading || state.conflict || state.uncertain || !state.plan?.permissions.can_edit;
 
-  /** Length of an activity: as stored, else as staged, else usual for its type. */
-  const minutesOf = (activity: Activity) => {
-    const stored = state.plan?.activities.find((item) => item.id === activity.id);
-    return activityMinutes(stored?.starts_at ? stored : activity);
-  };
+  /** Dragging preserves the staged duration. Only untimed stops need an estimate. */
+  const minutesOf = (activity: Activity) =>
+    dragMinutes(activity, state.plan?.activities.find((item) => item.id === activity.id), activityMinutes);
 
   /** Stages a schedule; returns a message when it cannot be applied right now. */
   function applySchedule(activity: Activity, draft: ScheduleDraft, follow = true): string | undefined {
@@ -218,62 +220,37 @@ export function useItineraryEditor({
     return { ok: true, message: parts.filter(Boolean).join(" ") };
   }
 
-  /**
-   * Schedules first, then order: the server drops times that run backwards using the
-   * stored values, so saving the order before the new times would wipe neighbours.
-   */
   async function saveWithSchedules() {
     const current = state.plan;
-    if (!current) return;
+    if (!current || saveConflict || state.conflict) return;
+    session.cancelRead();
     setTimeBusy(true);
-    let version = current.plan_version;
-    let step = "lịch mới";
     try {
-      for (const [id, draft] of Object.entries(drafts)) {
-        const activity = current.activities.find((item) => item.id === id);
-        if (!activity) continue;
-        // A staged time that ends up out of order keeps only its (possibly new) day.
-        const target = clearedTimeIds.has(id) ? withoutTime(draft, timezone) : draft;
-        version = (await api.trips.saveActivity(tripId, id, scheduleInput(activity, target, version), randomUUID())).plan_version;
+      saving.current ??= scheduleSave({
+        activities: current.activities, drafts, clear: clearedTimeIds, timezone,
+        order: session.dirty() ? state.ids : undefined, version: current.plan_version, uuid: randomUUID,
+        update: (id, body, key) => api.trips.saveActivity(tripId, id, body, key),
+        reorder: (ids, version, key) => api.trips.reorder(tripId, ids, version, key),
+      });
+      if (await saving.current.resume()) {
+        await onExit("Đã lưu thứ tự và lịch mới cho cả nhóm.");
+        saving.current = undefined;
+        setDrafts({});
       }
-      step = "thứ tự";
-      if (session.dirty()) version = (await api.trips.reorder(tripId, state.ids, version, randomUUID())).plan_version;
-      step = "giờ bị lệch";
-      if (clearedTimeIds.size) {
-        // The order write clears these itself; this only catches anything still timed.
-        const latest = await api.trips.plan(tripId);
-        version = latest.plan_version;
-        for (const id of clearedTimeIds) {
-          const activity = latest.activities.find((item) => item.id === id);
-          if (!activity?.starts_at) continue;
-          version = (
-            await api.trips.saveActivity(
-              tripId,
-              id,
-              scheduleInput(activity, { kind: "day", date: scheduleDay(activity, timezone) }, version),
-              randomUUID(),
-            )
-          ).plan_version;
-        }
-      }
-      setDrafts({});
-      await onExit("Đã lưu thứ tự và lịch mới cho cả nhóm.");
     } catch (cause) {
       const status = (cause as { status?: number })?.status;
-      setDrafts({});
-      setTimeError(
-        status === 409
-          ? "Kế hoạch vừa được người khác cập nhật nên chưa lưu tiếp. Đã tải bản mới nhất; hãy kiểm tra rồi sắp xếp lại."
-          : `Chưa lưu xong phần ${step}. Đã tải bản mới nhất của nhóm; hãy kiểm tra rồi thử lại.`,
-      );
-      void session.reload(true);
-    } finally {
-      setTimeBusy(false);
-    }
+      const conflict = [400, 401, 403, 404, 409, 422].includes(status ?? 0);
+      setSaveConflict(conflict);
+      const job = saving.current;
+      const progress = job ? `Đã xác nhận ${job.completed}/${job.total} bước. ` : "";
+      setTimeError(progress + (conflict
+        ? "Máy chủ từ chối thay đổi tiếp theo. Kiểm tra bản nháp rồi tải lại kế hoạch của nhóm."
+        : "Chưa nhận đủ phản hồi. Bấm Thử lưu lại để tiếp tục đúng bước đang dở."));
+    } finally { setTimeBusy(false); }
   }
 
   async function save() {
-    if (dragging.current || busy) return;
+    if (dragging.current || busy || saveConflict || state.conflict) return;
     setTimeError(undefined);
     if (draftCount) {
       await saveWithSchedules();
@@ -302,6 +279,7 @@ export function useItineraryEditor({
     isDragging,
     discard,
     timeError,
+    saveConflict,
     scheduleTarget,
     setScheduleTarget,
     applySchedule,
@@ -310,10 +288,14 @@ export function useItineraryEditor({
     keepEditing: () => setDiscard(false),
     discardDraft: () => {
       setDiscard(false);
+      saving.current = undefined;
       setDrafts({});
       void onExit();
     },
     reloadLatest: () => {
+      saving.current = undefined;
+      setSaveConflict(false);
+      setTimeError(undefined);
       setDrafts({});
       void session.reload(true);
     },
@@ -328,7 +310,7 @@ export function useItineraryEditor({
       const next = { ...drafts };
       for (const [id, draft] of keepSlotTimes(activities, ids, day, minutesOf)) {
         const stored = state.plan?.activities.find((item) => item.id === id);
-        const back = stored && (draft.kind === "timed" ? !!stored.starts_at && Date.parse(stored.starts_at) === Date.parse(draft.starts_at) : sameSchedule(stored, draft));
+        const back = stored && sameSchedule(stored, draft);
         if (back) delete next[id];
         else next[id] = draft;
       }

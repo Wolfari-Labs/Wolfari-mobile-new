@@ -30,19 +30,9 @@
 (() => {
   const post = (message) => window.ReactNativeWebView.postMessage(JSON.stringify(message));
 
-  // The same free basemaps as the website: OpenFreeMap, then plain OpenStreetMap. No key needed.
-  const VECTOR = 'https://tiles.openfreemap.org/styles/positron';
-  const RASTER = {
-    version: 8,
-    sources: {
-      osm: {
-        type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-      },
-    },
-    layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
-  };
-  const LOAD_TIMEOUT = 12000;
+  // The build embeds a reviewed vector style before MapLibre can draw anything.
+  const VECTOR = /* MAP_STYLE */ null;
+  const watchBasemap = /* MAP_WATCH */ null;
   const START = { center: [108.2022, 16.0544], zoom: 13 };
   const PALETTES = {
     standard: {
@@ -57,8 +47,7 @@
     },
   };
 
-  let map, state, timer;
-  let raster = false, ready = false, styled = false, given = false;
+  let map, state, styled = false;
   /** Until the person moves the map, it keeps its points in view, also when they arrive or the box changes late. */
   let moved = false;
   const pins = new Map();
@@ -78,23 +67,9 @@
 
   function paint() {
     const colours = PALETTES[state.look];
-    if (raster) {
-      map.setPaintProperty('osm', 'raster-saturation', state.look === 'paper' ? -0.55 : 0);
-      map.setPaintProperty('osm', 'raster-brightness-max', state.look === 'paper' ? 0.94 : 1);
-      return;
-    }
     for (const [id, colour] of Object.entries(colours)) {
       const layer = map.getLayer(id);
       if (layer) map.setPaintProperty(id, `${layer.type}-color`, colour);
-    }
-  }
-
-  /** The basemap prefers English names ("Dragon Bridge"): Vietnamese first, then whatever is in Latin letters. */
-  function nameInVietnamese() {
-    if (raster) return;
-    for (const { id, type } of map.getStyle().layers) {
-      if (type !== 'symbol' || !JSON.stringify(map.getLayoutProperty(id, 'text-field') ?? '').includes('name')) continue;
-      map.setLayoutProperty(id, 'text-field', ['coalesce', ['get', 'name:vi'], ['get', 'name:latin'], ['get', 'name']]);
     }
   }
 
@@ -141,21 +116,6 @@
     }
   }
 
-  function fail() {
-    if (ready) return;
-    clearTimeout(timer);
-    if (raster) {
-      // Every tile that fails ends up here; the app needs to hear it once.
-      if (!given) post({ type: 'failed' });
-      given = true;
-      return;
-    }
-    raster = true;
-    styled = false;
-    timer = setTimeout(fail, LOAD_TIMEOUT);
-    map.setStyle(RASTER, { diff: false });
-  }
-
   function open() {
     const box = bounds();
     map = new maplibregl.Map({
@@ -169,7 +129,10 @@
     });
     map.touchZoomRotate.disableRotation();
     map.addControl(new maplibregl.AttributionControl({ compact: false }), 'bottom-right');
-    timer = setTimeout(fail, LOAD_TIMEOUT);
+    watchBasemap(map, () => post({ type: 'ready' }), () => {
+      document.getElementById('map').style.visibility = 'hidden';
+      post({ type: 'failed' });
+    });
     map.on('style.load', () => {
       styled = true;
       map.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -177,17 +140,8 @@
       map.addLayer({ id: 'route-edge', type: 'line', source: 'route', layout, paint: { 'line-color': '#fff', 'line-width': 8 } });
       map.addLayer({ id: 'route', type: 'line', source: 'route', layout, paint: { 'line-width': 5 } });
       paint();
-      nameInVietnamese();
       drawRoute();
     });
-    // The first tile of the basemap: from here on there is a map to look at.
-    map.on('sourcedata', (event) => {
-      if (ready || !event.tile || event.sourceId === 'route') return;
-      ready = true;
-      clearTimeout(timer);
-      post({ type: 'ready' });
-    });
-    map.on('error', fail);
     map.on('resize', () => { if (!moved) frame(0); });
     map.on('movestart', (event) => { if (event.originalEvent) moved = true; });
     map.on('moveend', (event) => {

@@ -23,7 +23,7 @@ import { EmptyScene } from "@/shared/ui/empty-scene";
 import { WaterCard } from "../components/water-card";
 import { ContributionList, ExpenseList, LedgerList } from "../components/fund-records";
 import { contributionRequestForm, enableForm, expenseForm } from "../forms";
-import { money } from "../model";
+import { balanceLabel, contributionSummary, money } from "../model";
 import type { Fund } from "../types";
 import { useFundWorkspace, type FundWorkspace } from "../use-fund-workspace";
 
@@ -90,8 +90,9 @@ function OpenFund({ ws, fund, trip }: { ws: FundWorkspace; fund: Fund; trip: Tri
 
   const expenses = records.data?.expenses ?? [];
   const requests = records.data?.requests ?? [];
-  const mine = requests.flatMap((request) => request.contributions.filter((item) => item.member_user_id === userId && (item.status === "PENDING" || item.status === "TRANSFER_REPORTED")));
-  const myDue = sum(mine.map((item) => item.amount));
+  const { due: myDue, pending, reported } = contributionSummary(
+    requests.filter((request) => request.status === "OPEN").flatMap((request) => request.contributions), userId,
+  );
   const awaiting = expenses.filter((item) => item.status === "SUBMITTED");
   const spent = records.data?.totals.spent;
   const contributed = records.data?.totals.contributed;
@@ -139,8 +140,14 @@ function OpenFund({ ws, fund, trip }: { ws: FundWorkspace; fund: Fund; trip: Tri
             <Text className="flex-1 font-sans-bold text-[14px] text-ink">Số dư quỹ</Text>
             {fund.status === "CLOSING" && <Badge label="Đang chốt" tone="warning" />}
           </View>
-          <Text selectable numberOfLines={1} adjustsFontSizeToFit className="font-sans-extrabold text-[34px] leading-[40px] tracking-[-1px] text-ink" style={{ fontVariant: ["tabular-nums"] }}>
-            {money(String(shown))}
+          <Text
+            selectable
+            className={cn("font-sans-extrabold leading-[40px] tracking-[-1px] text-ink",
+              fund.current_balance.length > 16 ? "text-[16px]" : fund.current_balance.length > 12 ? "text-[20px]" :
+              fund.current_balance.length > 9 ? "text-[26px]" : "text-[34px]")}
+            style={{ fontVariant: ["tabular-nums"] }}
+          >
+            {balanceLabel(fund.current_balance, shown)}
           </Text>
           {budget !== undefined && (
             <View className="gap-1.5">
@@ -155,7 +162,7 @@ function OpenFund({ ws, fund, trip }: { ws: FundWorkspace; fund: Fund; trip: Tri
           {fund.reserved_refund !== "0" && Number(fund.reserved_refund) > 0 && (
             <Text className="font-sans text-[12px] text-muted-foreground">Khả dụng {money(fund.available_balance)} · giữ chỗ hoàn tiền {money(fund.reserved_refund)}</Text>
           )}
-          <View className="flex-row gap-2">
+          <View className="flex-row flex-wrap gap-2">
             <Figure label="Đã góp" value={contributed} tone="success" />
             <Figure label="Đã chi" value={spent} tone="primary" />
           </View>
@@ -167,13 +174,13 @@ function OpenFund({ ws, fund, trip }: { ws: FundWorkspace; fund: Fund; trip: Tri
 
       {/* What needs you: your open contributions, expenses waiting for the Holder. */}
       <FlyIn>
-        <View className="flex-row gap-3">
+        <View className="flex-row flex-wrap gap-3">
           <Kpi
             icon={HandCoins}
             tone={myDue > 0n ? "danger" : "success"}
             title="Bạn cần đóng"
             value={records.data ? money(myDue.toString()) : "—"}
-            note={myDue > 0n ? `${mine.length} khoản đang chờ` : "Bạn đã góp đủ"}
+            note={!records.data ? "Đang tải…" : [pending ? `${pending} khoản cần đóng` : "", reported ? `${reported} đã báo chuyển, chờ xác nhận` : ""].filter(Boolean).join(" · ") || "Bạn đã góp đủ"}
             onPress={() => setTab("contributions")}
           />
           <Kpi
@@ -257,9 +264,9 @@ function Figure({ label, value, tone }: { label: string; value?: string; tone: T
   const { colors } = useTheme();
   const [bg, fg] = TONES[tone];
   return (
-    <View style={{ backgroundColor: colors[bg] }} className="flex-1 gap-0.5 rounded-[14px] px-3 py-2.5">
+    <View style={{ backgroundColor: colors[bg], minWidth: value && value.length > 9 ? "100%" : "45%" }} className="flex-1 gap-0.5 rounded-[14px] px-3 py-2.5">
       <Text style={{ color: colors[fg] }} className="font-sans-semibold text-[12px]">{label}</Text>
-      <Text numberOfLines={1} adjustsFontSizeToFit className="font-sans-extrabold text-[16px] text-ink" style={{ fontVariant: ["tabular-nums"] }}>
+      <Text selectable className="font-sans-extrabold text-[16px] text-ink" style={{ fontVariant: ["tabular-nums"] }}>
         {value === undefined ? "—" : money(value)}
       </Text>
     </View>
@@ -273,6 +280,7 @@ function Kpi({ icon: Glyph, tone, title, value, note, onPress }: { icon: LucideI
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${title}: ${value}, ${note}`}
+      style={{ minWidth: value.length > 11 ? "100%" : "45%" }}
       onPress={onPress}
       className="flex-1 gap-2 rounded-card border border-border bg-surface p-3.5 active:opacity-80"
     >
@@ -280,12 +288,12 @@ function Kpi({ icon: Glyph, tone, title, value, note, onPress }: { icon: LucideI
         <View style={{ backgroundColor: colors[bg] }} className="h-7 w-7 items-center justify-center rounded-[9px]">
           <Glyph size={15} color={colors[fg]} />
         </View>
-        <Text numberOfLines={1} className="flex-1 font-sans-bold text-[13px] text-ink">{title}</Text>
+        <Text className="flex-1 font-sans-bold text-[13px] text-ink">{title}</Text>
       </View>
-      <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: tone === "warning" || tone === "danger" ? colors[fg] : colors.ink, fontVariant: ["tabular-nums"] }} className="font-sans-extrabold text-[20px] tracking-[-0.5px]">
+      <Text style={{ color: tone === "warning" || tone === "danger" ? colors[fg] : colors.ink, fontVariant: ["tabular-nums"] }} className="font-sans-extrabold text-[20px] tracking-[-0.5px]">
         {value}
       </Text>
-      <Text numberOfLines={1} className="font-sans text-[12px] text-muted-foreground">{note}</Text>
+      <Text className="font-sans text-[12px] text-muted-foreground">{note}</Text>
     </Pressable>
   );
 }

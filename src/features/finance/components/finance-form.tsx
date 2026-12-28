@@ -6,6 +6,7 @@ import { Platform, Pressable, Text, View } from "react-native";
 
 import { Camera, CircleAlert, Info } from "@/shared/ui/brand-lucide";
 import type { PaymentQr } from "@/features/payments/model/payment-qr";
+import { pickedImageForm } from "@/shared/files/upload-part";
 import { errorMessage } from "@/shared/api/errors";
 import { useApi } from "@/shared/api/use-api";
 import type { OperationCommand } from "@/shared/operations/controller";
@@ -141,11 +142,7 @@ export function FinanceForm({ spec, busy, onSubmit, onClose }: {
       const command = spec.build(values);
       if (photo && spec.receipt) {
         if (!uploaded.current) {
-          const form = new FormData();
-          if (Platform.OS === "web") {
-            if (!photo.file) throw new Error("Không đọc được ảnh. Hãy chọn lại.");
-            form.append("file", photo.file);
-          } else form.append("file", { uri: photo.uri, type: photo.mimeType, name: photo.mimeType === "image/png" ? "receipt.png" : "receipt.jpg" } as unknown as Blob);
+          const form = pickedImageForm(photo);
           uploaded.current = (await api.finance.uploadReceipt(spec.receipt.fundId, form)).object_key;
         }
         command.body[spec.receipt.field] = uploaded.current;
@@ -162,6 +159,7 @@ export function FinanceForm({ spec, busy, onSubmit, onClose }: {
     if (!prepared || lock.current || disabled) return;
     lock.current = true; setWorking(true);
     try { if (await onSubmit(prepared)) onClose(); }
+    catch (cause) { if (active.current) { setPrepared(undefined); setError(errorMessage(cause)); } }
     finally { lock.current = false; if (active.current) setWorking(false); }
   }
   const removePhoto = () => { release(assetRef.current); assetRef.current = undefined; uploaded.current = undefined; setPhoto(undefined); };

@@ -46,7 +46,12 @@ export function BankTransfers({ fund, timezone, holder, writable, locked, open, 
   who(userId: string): string;
 }) {
   const api = useApi();
-  const rows = useResource(useCallback((signal: AbortSignal) => api.finance.bankTransfers(fund.id, signal), [api, fund.id]));
+  const { id, finance_version } = fund;
+  const rows = useResource(useCallback((signal: AbortSignal) => {
+    // Resolving a transfer advances the fund version while this panel stays mounted.
+    void finance_version;
+    return api.finance.bankTransfers(id, signal);
+  }, [api, id, finance_version]));
   const review = rows.data?.filter((row) => row.processing_status === "NEEDS_REVIEW").length ?? 0;
   return (
     <View className="gap-3">

@@ -105,7 +105,7 @@ export function ExpenseList({ expenses, fund, timezone, actor, locked, members, 
   const recorderOf = (row: Expense) => members.find((member) => member.user_id === row.created_by_user_id)?.display_name || who(row.created_by_user_id);
   if (!expenses.length)
     return (
-      <EmptyState icon={Receipt} title="Chưa có khoản chi" body="Ghi lại từng khoản chi của chuyến đi. Quỹ chỉ trừ tiền khi người giữ quỹ xác nhận.">
+      <EmptyState icon={Receipt} title="Chưa có khoản chi">
         {onAdd && <Button label="Ghi khoản chi đầu tiên" size="md" onPress={onAdd} />}
       </EmptyState>
     );
@@ -318,7 +318,7 @@ export function ContributionList({ requests, fund, timezone, userId, actor, lock
   const { colors } = useTheme();
   if (!requests.length)
     return (
-      <EmptyState icon={HandCoins} title="Chưa có đợt góp" body={onCreate ? "Tạo đợt góp để gửi khoản cần đóng tới từng người." : "Trưởng nhóm sẽ tạo đợt góp khi cần thu quỹ."}>
+      <EmptyState icon={HandCoins} title="Chưa có đợt góp">
         {onCreate && <Button label="Tạo đợt góp" size="md" onPress={onCreate} />}
       </EmptyState>
     );
@@ -378,7 +378,7 @@ const txLabels: Record<Transaction["transaction_type"], string> = { CONTRIBUTION
 /** The fund's ledger, newest first: every money movement with the balance after it. */
 export function LedgerList({ transactions, timezone }: { transactions: Transaction[]; timezone: string }) {
   const { colors } = useTheme();
-  if (!transactions.length) return <EmptyState icon={FileText} title="Chưa có giao dịch" body="Khi có khoản góp được xác nhận hoặc khoản chi được duyệt, sổ quỹ sẽ ghi ở đây." />;
+  if (!transactions.length) return <EmptyState icon={FileText} title="Chưa có giao dịch" />;
   // Sequences are int64 decimal strings: compare them as BigInt.
   const rows = [...transactions].sort((a, b) => (BigInt(b.sequence) > BigInt(a.sequence) ? 1 : BigInt(b.sequence) < BigInt(a.sequence) ? -1 : 0));
   return (

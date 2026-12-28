@@ -1,5 +1,9 @@
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
+import "maplibre-gl/dist/maplibre-gl.css";
+import { maplibreGL } from "@maplibre/maplibre-gl-leaflet";
+import { vietnamStyle, watchBasemap } from "../../../map-vn/basemap.mjs";
+import vietnam from "../../../map-vn/vietnam.json";
 import { useEffect, useRef } from "react";
 import { StyleSheet, View, type ViewInstance } from "react-native";
 
@@ -21,7 +25,7 @@ function pinHtml(label: string, fill: string, text: string, size: number, select
   return `<div style="${style}">${escapeHtml(label)}</div>`;
 }
 
-/** Browser map: Leaflet + OpenStreetMap tiles, with the same props as the native map. */
+/** Browser map: Leaflet controls and markers over the shared vector style, with the same props as the native map. */
 export function TripMap({ points, selectedId, onSelect, route, mapType, onUserMove, onTilesUnavailable, fitKey, height = 300 }: TripMapProps) {
   const host = useRef<ViewInstance>(null);
   const map = useRef<L.Map | null>(null);
@@ -70,20 +74,29 @@ export function TripMap({ points, selectedId, onSelect, route, mapType, onUserMo
     if (!element) return;
     const cache = markers.current;
     const start = fitRegion([]);
-    const instance = L.map(element, { zoomControl: false, attributionControl: true }).setView([start.latitude, start.longitude], 13);
+    const instance = L.map(element, { zoomControl: false, attributionControl: true, minZoom: 1, maxZoom: 19 }).setView([start.latitude, start.longitude], 13);
     // Zoom sits bottom-right: the top edge belongs to the floating mode switch.
     L.control.zoom({ position: "bottomright" }).addTo(instance);
-    const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    });
-    // A failed tile alone is common on a slow connection. Wait for the whole grid.
-    tiles.on("load", () => {
-      const grid = tiles.getContainer();
-      if (grid?.querySelector(".leaflet-tile") && !grid.querySelector(".leaflet-tile-loaded"))
-        handlers.current.onTilesUnavailable?.();
-    });
-    tiles.addTo(instance);
+    let stopWatching: (() => void) | undefined;
+    const unavailable = () => handlers.current.onTilesUnavailable?.();
+    try {
+      const tiles = maplibreGL({ style: vietnamStyle(vietnam) });
+      // Leaflet may register a layer before its WebGL context has been created.
+      // Probe first so unsupported browsers can return to the places list cleanly.
+      const probe = document.createElement("canvas").getContext("webgl2");
+      if (!probe) {
+        instance.remove();
+        unavailable();
+        return;
+      }
+      probe.getExtension("WEBGL_lose_context")?.loseContext();
+      tiles.addTo(instance);
+      stopWatching = watchBasemap(tiles.getMaplibreMap(), () => {}, unavailable);
+    } catch {
+      instance.remove();
+      unavailable();
+      return;
+    }
     layer.current = L.layerGroup().addTo(instance);
     instance.on("moveend", () => {
       if (framing.current) return;
@@ -110,6 +123,7 @@ export function TripMap({ points, selectedId, onSelect, route, mapType, onUserMo
     return () => {
       clearTimeout(resize);
       observer?.disconnect();
+      stopWatching?.();
       instance.remove();
       map.current = null;
       layer.current = null;

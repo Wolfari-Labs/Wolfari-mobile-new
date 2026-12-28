@@ -1,7 +1,7 @@
 import { Image, type ImageStyle } from "expo-image";
 import type { ImagePickerAsset } from "expo-image-picker";
 import { useCallback } from "react";
-import { Platform, type StyleProp } from "react-native";
+import { ActivityIndicator, Pressable, Text, View, type StyleProp } from "react-native";
 
 import { useSession } from "@/features/auth/session/session-provider";
 import { useApi } from "@/shared/api/use-api";
@@ -15,17 +15,7 @@ import type { Trip } from "../types";
 export const COVER_LIMIT = 5 * 1024 * 1024;
 
 /** Multipart body for POST /trips/:id/cover from an image-picker asset. */
-export function coverBody(asset: ImagePickerAsset): FormData {
-  const body = new FormData();
-  if (Platform.OS === "web") {
-    if (!asset.file) throw new Error("Chưa đọc được ảnh đã chọn. Hãy chọn lại.");
-    body.append("file", asset.file);
-  } else {
-    // React Native's multipart implementation accepts a local URI descriptor.
-    body.append("file", { uri: asset.uri, type: asset.mimeType ?? "image/jpeg", name: asset.mimeType === "image/png" ? "cover.png" : "cover.jpg" } as unknown as Blob);
-  }
-  return body;
-}
+export { pickedImageForm as coverBody } from "@/shared/files/upload-part";
 
 /** Why a picked image cannot be the cover (the server takes JPG/PNG up to 5 MB). */
 export function coverProblem(asset: ImagePickerAsset): string | undefined {
@@ -36,8 +26,7 @@ export function coverProblem(asset: ImagePickerAsset): string | undefined {
 type CoverTrip = Pick<Trip, "id" | "name" | "description" | "cover_image_available" | "export_revision">;
 
 /**
- * The trip's private cover, fetched with the session (never a token in an image URL). Until it
- * loads, or when none is stored, a destination photo stands in.
+ * A destination photo is only a default for trips that have no private cover.
  */
 export function useTripCover(trip: CoverTrip) {
   const api = useApi();
@@ -48,20 +37,39 @@ export function useTripCover(trip: CoverTrip) {
       async (signal: AbortSignal) => {
         const { profile } = getSessionSnapshot();
         if (!profile) throw new Error("Chưa đăng nhập.");
-        return readCover(profile, trip.id, revision, signal, async (sharedSignal) => {
+        const uri = await readCover(profile, trip.id, revision, signal, async (sharedSignal) => {
           const blob = await api.trips.cover(trip.id, sharedSignal);
           if (blob.size < 1 || blob.size > COVER_LIMIT || !/^image\/(jpeg|png)$/.test(blob.type)) throw new Error("Ảnh bìa không hợp lệ.");
           return blobDataUrl(blob);
         });
+        return { uri, id: trip.id, revision, userId: profile.id };
       },
       [api, getSessionSnapshot, trip.id, revision],
     ),
     !!trip.cover_image_available,
   );
-  return { source: stored.data ? { uri: stored.data } : photos[coverPhoto(trip)], stored: !!stored.data };
+  const current = stored.data?.id === trip.id && stored.data.revision === revision &&
+    stored.data.userId === getSessionSnapshot().profile?.id && trip.cover_image_available ? stored.data : undefined;
+  return {
+    source: !trip.cover_image_available ? photos[coverPhoto(trip)] : current ? { uri: current.uri } : undefined,
+    stored: !!current,
+    error: stored.error,
+    retry: stored.reload,
+  };
 }
 
 export function TripCoverImage({ trip, cover, style, label }: { trip: CoverTrip; cover: ReturnType<typeof useTripCover>; style: StyleProp<ImageStyle>; label?: string }) {
+  if (!cover.source) {
+    return (
+      <View style={style} className="items-center justify-center overflow-hidden bg-surface-muted">
+        {cover.error ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Tải lại ảnh bìa" className="min-h-12 items-center justify-center" onPress={() => void cover.retry()}>
+            <Text className="font-sans-semibold text-xs text-ink">Thử lại</Text>
+          </Pressable>
+        ) : <ActivityIndicator accessibilityLabel="Đang tải ảnh bìa" />}
+      </View>
+    );
+  }
   return (
     <Image
       source={cover.source}

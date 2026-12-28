@@ -247,8 +247,8 @@ export default function ItineraryScreen() {
     day: activeDay,
     onDay: setDay,
     onExit: async (saved) => {
+      await resource.reload();
       if (saved) {
-        await resource.reload();
         toast.success(saved);
       }
       setDragStatus(undefined);
@@ -331,7 +331,7 @@ export default function ItineraryScreen() {
     <>
       <Text className="text-center font-sans-bold text-[16px] text-ink">Bỏ các thay đổi?</Text>
       <Text className="text-center font-sans text-[13px] leading-[19px] text-muted-foreground">
-        {draft.uncertain
+        {draft.uncertain || editor.timeError
           ? "Yêu cầu lưu có thể đã tới máy chủ. Khi mở lại, app sẽ tải trạng thái mới nhất; hãy kiểm tra trước khi sửa tiếp."
           : "Thứ tự và giờ chưa lưu sẽ bị bỏ. Kế hoạch của nhóm không thay đổi."}
       </Text>
@@ -344,11 +344,11 @@ export default function ItineraryScreen() {
     <View className="flex-row gap-2.5">
       <Button label="Huỷ" variant="outline" block={false} disabled={editor.busy || editor.isDragging} className="min-w-24" onPress={editor.close} />
       <Button
-        label={draft.uncertain ? "Thử lưu lại" : "Lưu thứ tự cho nhóm"}
+        label={draft.uncertain || editor.timeError ? "Thử lưu lại" : "Lưu thứ tự cho nhóm"}
         block={false}
         className="flex-1"
         loading={editor.busy}
-        disabled={editor.isDragging || draft.loading || draft.conflict || !draft.plan?.permissions.can_edit || !editor.dirty}
+        disabled={editor.isDragging || editor.saveConflict || draft.loading || draft.conflict || !draft.plan?.permissions.can_edit || !editor.dirty}
         onPress={() => void editor.save()}
       />
     </View>
@@ -554,7 +554,7 @@ export default function ItineraryScreen() {
                     {draft.error}
                   </Callout>
                 )}
-                {(draft.conflict || (draft.error && !draft.uncertain)) && (
+                {(editor.timeError || draft.conflict || (draft.error && !draft.uncertain)) && (
                   <Button label="Bỏ bản nháp, tải bản mới" variant="secondary" size="md" disabled={editor.busy || draft.loading || editor.isDragging} onPress={editor.reloadLatest} />
                 )}
                 {editor.scheduleTarget && (
