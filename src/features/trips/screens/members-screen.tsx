@@ -38,6 +38,7 @@ import { isActiveLink } from "../model/invite-tickets";
 import { useTrip } from "../hooks/use-trip";
 import { invitationUsesLabel } from "../model/invitation-labels";
 import { memberName } from "../model/member-name";
+import { departureBlockerLines } from "../membership-operation";
 import type { Invitation, Membership } from "../types";
 import { dateLabel } from "../utils";
 
@@ -93,7 +94,14 @@ export default function MembersScreen() {
   }
 
   const target = memberAction?.member;
+  const targetId = target?.id;
   const leaving = !!memberAction && !target;
+  // Only explains in advance; without an answer the sheet keeps its general note and the server decides.
+  const departure = useResource(
+    useCallback((signal: AbortSignal) => api.trips.departurePreview(id, targetId, signal), [api, id, targetId]),
+    !!memberAction,
+  );
+  const blockers = departureBlockerLines(departure.data);
   const validReason = !!reason.trim() && reason.trim().length <= 1000;
   const memberActionAllowed = ready && !archived && !operation.locked && (target ? owner && !target.left_at && target.role === "MEMBER" : !owner);
 
@@ -326,6 +334,11 @@ export default function MembersScreen() {
         <Callout icon={Wallet} tone="warning">
           Người giữ quỹ cần bàn giao hoặc chốt quỹ trước. Khoản góp chưa chuyển đủ điều kiện được miễn; lịch sử thu chi được giữ lại.
         </Callout>
+        {blockers.length > 0 && (
+          <Callout icon={CircleAlert} tone="danger" live>
+            {blockers.join("\n")}
+          </Callout>
+        )}
         <TextField label="Lý do" value={reason} onChangeText={setReason} maxLength={1000} multiline placeholder="Ví dụ: Bận việc, không đi được nữa" />
       </Sheet>
     </Screen>

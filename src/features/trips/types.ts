@@ -5,6 +5,8 @@ export type MembershipOperation = {
   outcome?: { status: "COMMITTED" | "REJECTED" | "CANCELLED"; error_code?: string };
   error_code?: string; next_retry_at?: string;
 };
+/** What stops a member from leaving, as the server sees it now. The command decides again. */
+export type DeparturePreview = { can_leave: boolean; blockers: { kind: string; count: number }[] };
 export type Lifecycle = "UPCOMING" | "ONGOING" | "COMPLETED" | "ARCHIVED";
 export type PlanPolicy = "OWNER_ONLY" | "SELECTED_MEMBERS" | "ALL_MEMBERS";
 export type PlanPolicySettings = { policy: PlanPolicy; editor_member_ids: string[]; membership_revision: number };

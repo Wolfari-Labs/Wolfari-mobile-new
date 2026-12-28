@@ -4,6 +4,7 @@ import type {
   Activity,
   ActivityInput,
   CreateTrip,
+  DeparturePreview,
   DressCode,
   DressWorkspace,
   DressCodeInput,
@@ -221,6 +222,10 @@ export function createTripsApi(client: ApiClient) {
       client.request<PackingItem>(`/trips/${id(tripId)}/packing-items/${id(item.id)}/completion`, write("PATCH", { status: item.status === "COMPLETED" ? "TODO" : "COMPLETED", expected_plan_version: version }, key)),
     getPolicy: (tripId: string, signal?: AbortSignal) =>
       client.request<PlanPolicySettings>(`/trips/${id(tripId)}/plan-policy`, { signal }),
+    /** Without `memberId`: the viewer leaving. */
+    departurePreview: (tripId: string, memberId?: string, signal?: AbortSignal) => client.request<DeparturePreview>(
+      `/trips/${id(tripId)}${memberId ? `/members/${id(memberId)}/removal-preview` : "/leave/preview"}`, { signal },
+    ),
     leave: (trip: Trip, reason: string, key: string) => client.request<MembershipOperation>(
       `/trips/${id(trip.id)}/leave`, write("POST", { reason: reason.trim(), expected_membership_revision: trip.membership_revision }, key),
     ),

@@ -154,7 +154,7 @@ test("handover notifications open the handover panel with the fund icon", () => 
 test("conflict reasons read as sentences; an unknown one keeps the general message", () => {
   const say = (reason, code = "STATE_CONFLICT") => errorMessage(new ApiError(code, "x", 409, false, undefined, reason));
   const general = say(undefined);
-  const reasons = ["HANDOVER_IN_PROGRESS", "HANDOVER_CONFIRMED", "CLOSURE_PENDING", "OPERATION_IN_PROGRESS", "OPERATION_NEEDS_REVIEW", "TRIP_ARCHIVED", "DESTINATION_HOLDER_CHANGED"];
+  const reasons = ["HANDOVER_IN_PROGRESS", "HANDOVER_CONFIRMED", "CLOSURE_PENDING", "OPERATION_IN_PROGRESS", "OPERATION_NEEDS_REVIEW", "TRIP_ARCHIVED", "DESTINATION_HOLDER_CHANGED", "PREVIOUS_HOLDER_CONFIRMATION_REQUIRED"];
   assert.equal(new Set(reasons.map((reason) => say(reason))).size, reasons.length);
   for (const reason of reasons) { assert.notEqual(say(reason), general); assert.doesNotMatch(say(reason), /[A-Z]_[A-Z]/); }
   assert.equal(say("SOMETHING_NEW"), general);

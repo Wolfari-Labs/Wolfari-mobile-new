@@ -28,9 +28,9 @@ import type { ChecklistTarget } from "../closure-readiness";
 import { financeCommands } from "../api";
 import type { FinanceFormSpec, SummaryRow } from "../form-spec";
 import { handoverActions, handoverMoneyRows, handoverStory, HANDOVER_CANCEL_BLOCKED, confirmationOutstanding, pastHandoverTitle, splitHandovers } from "../handover";
-import { actionLabels, budgetForm, closureForm, destinationForm, handoverActionForm, handoverCreateForm, momoDestinationForm, refundActionForm, refundForm, refundVerifierForm } from "../forms";
+import { budgetForm, closureForm, destinationForm, handoverActionForm, handoverCreateForm, momoDestinationForm, refundActionForm, refundActionLabel, refundForm, refundVerifierForm } from "../forms";
 import { historyTimeLabel } from "../history-labels";
-import { money, refundActions, refundConfirmer, type FinanceActor, type RefundContext } from "../model";
+import { money, refundActions, refundConfirmer, refundReturnNotice, type FinanceActor, type RefundContext } from "../model";
 import type { Destination, Fund, HolderHandover } from "../types";
 import { useFollow } from "../use-fund-sync";
 import { useFundWorkspace, type FundWorkspace } from "../use-fund-workspace";
@@ -199,6 +199,7 @@ function Refunds({ ws, fund, actor }: { ws: FundWorkspace; fund: Fund; actor: Fi
       {refunds.data && !refunds.data.length && <EmptyState icon={Undo2} title="Chưa có hoàn tiền" />}
       {refunds.data?.map((row) => {
         const look = statusLook(row.status);
+        const awaitingReturn = refundReturnNotice(row, fund.holder_user_id, ws.userId, ws.who);
         const confirmer = row.status === "PENDING" || row.status === "HOLDER_REPORTED" ? refundConfirmer(row, context) : undefined;
         return (
           <View key={row.id} className="gap-2 rounded-card border border-border bg-surface p-4">
@@ -211,6 +212,7 @@ function Refunds({ ws, fund, actor }: { ws: FundWorkspace; fund: Fund; actor: Fi
             </View>
             <Text className="font-sans text-[14px] leading-[20px] text-foreground">{row.reason}</Text>
             {row.nonreceipt_confirmed_at && <Callout icon={CircleAlert} tone="warning">Người nhận đã báo chưa nhận tiền.</Callout>}
+            {awaitingReturn && <Text className="font-sans text-[13px] leading-[19px] text-muted-foreground">{awaitingReturn}</Text>}
             {row.reversal_requested_at && (
               <Callout tone="info">
                 Đã yêu cầu đảo hoàn tiền · {row.reversal_consented_at ? "người nhận đã đồng ý" : "chờ người nhận đồng ý"}{row.reversal_reason ? ` · lý do: ${row.reversal_reason}` : ""}
@@ -226,12 +228,12 @@ function Refunds({ ws, fund, actor }: { ws: FundWorkspace; fund: Fund; actor: Fi
               {refundActions(row, actor, context).map((action) => (
                 <Button
                   key={action}
-                  label={action === "assign-verifier" && row.verifier_user_id ? "Đổi người kiểm chứng" : actionLabels[action]}
+                  label={refundActionLabel(row, action, actor.holder)}
                   size="sm"
                   variant="outline"
-                  accessibilityLabel={`${actionLabels[action]} · ${ws.who(row.member_user_id)} · ${money(row.amount)}`}
+                  accessibilityLabel={`${refundActionLabel(row, action, actor.holder)} · ${ws.who(row.member_user_id)} · ${money(row.amount)}`}
                   disabled={ws.locked}
-                  onPress={() => ws.open(action === "assign-verifier" ? refundVerifierForm(fund, row, members, ws.userId, ws.who) : refundActionForm(fund, row, action, ws.who))}
+                  onPress={() => ws.open(action === "assign-verifier" ? refundVerifierForm(fund, row, members, ws.userId, ws.who) : refundActionForm(fund, row, action, ws.who, ws.userId))}
                 />
               ))}
             </View>

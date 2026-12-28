@@ -150,8 +150,8 @@ export const financeCommands = {
   expenseAction: (fund: Fund, row: Versioned, action: "delete" | "submit" | "withdraw" | "confirm" | "reject" | "reverse", input: { reason?: string; paid_at?: string; payment_method?: string } = {}) =>
     command("Cập nhật khoản chi", `/expenses/${id(row.id)}${action === "delete" ? "" : `/${action}`}`, { ...input, ...versions(fund, row) }, action === "delete" ? "DELETE" : "POST"),
   refund: (fund: Fund, input: { member_user_id: string; amount: string; reason: string }) => command("Tạo hoàn tiền", `/funds/${id(fund.id)}/refunds`, { ...input, ...versions(fund) }),
-  refundAction: (fund: Fund, row: Versioned, action: "report-paid" | "confirm-received" | "confirm-nonreceipt" | "cancel" | "request-reversal" | "consent-reversal" | "reverse", reason?: string) =>
-    command("Cập nhật hoàn tiền", `/refunds/${id(row.id)}/${action}`, { ...(reason !== undefined ? { reason } : {}), ...versions(fund, row) }),
+  refundAction: (fund: Fund, row: Versioned, action: "report-paid" | "confirm-received" | "confirm-nonreceipt" | "cancel" | "request-reversal" | "consent-reversal" | "cancel-reversal" | "reverse", reason?: string, input: { previous_holder_transfer_confirmed?: true } = {}) =>
+    command("Cập nhật hoàn tiền", `/refunds/${id(row.id)}/${action}`, { ...(reason !== undefined ? { reason } : {}), ...input, ...versions(fund, row) }),
   /** Owner names an independent verifier when Owner, Holder and recipient are one person (FR-FN07). */
   refundVerifier: (fund: Fund, row: Versioned, verifier_user_id: string) =>
     command("Chỉ định người kiểm chứng", `/refunds/${id(row.id)}/assign-verifier`, { verifier_user_id, ...versions(fund, row) }),
