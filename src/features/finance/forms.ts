@@ -2,7 +2,8 @@ import type { Membership } from "../trips/types";
 import { memberName } from "../trips/model/member-name.ts";
 import { financeCommands as commands } from "./api.ts";
 import type { FinanceFormSpec } from "./form-spec";
-import { eligibleDestinations, money, parseMoney, requiredText } from "./model.ts";
+import { handoverActionLabel, handoverCash, handoverMoneyRows, type HandoverAction, type HandoverViewer } from "./handover.ts";
+import { eligibleDestinations, money, parseMoney, previousHolderQuestion, requiredText } from "./model.ts";
 import { dateLabel, timeLabel, parseDate, localTimestamp } from "../trips/utils.ts";
 import type { BankTransfer, BankTransferResolution, Closure, Contribution, ContributionRequest, Destination, Expense, Fund, HolderHandover, Refund } from "./types";
 import type { PaymentQr } from "../payments/model/payment-qr";
@@ -42,11 +43,21 @@ export function destinationFromQr(payment: PaymentQr): Record<string, string> {
 const destinationScan = { label: "Quét/dán VietQR của tài khoản nhận", fill: destinationFromQr };
 const reasonDescription = "Bắt buộc nêu lý do. Thao tác giữ nguyên lịch sử; đảo sổ không tự trả lại tiền ngân hàng.";
 export const actionLabels: Record<string, string> = {
-  reissue: "Cấp lại khoản góp", amount: "Sửa số tiền", waive: "Miễn đóng góp", cancel: "Hủy", "report-transfer": "Báo đã chuyển tiền", "confirm-received": "Xác nhận đã nhận đủ",
+  reissue: "Cấp mã mới", amount: "Sửa số tiền", waive: "Miễn khoản góp", cancel: "Hủy", "report-transfer": "Báo đã chuyển tiền", "confirm-received": "Xác nhận đã nhận đủ",
   "reject-transfer": "Từ chối báo chuyển", reverse: "Đảo giao dịch", edit: "Sửa khoản chi", delete: "Xóa khoản chi nháp",
   submit: "Gửi duyệt khoản chi", withdraw: "Rút đề nghị chi", confirm: "Xác nhận đã chi", reject: "Từ chối khoản chi",
   "report-paid": "Báo đã hoàn tiền", "confirm-nonreceipt": "Báo chưa nhận tiền", "request-reversal": "Yêu cầu đảo hoàn tiền", "consent-reversal": "Đồng ý đảo hoàn tiền",
   "assign-verifier": "Chỉ định người kiểm chứng",
+};
+/** Contributions name these steps their own way; refunds and expenses keep the shared words. */
+export const contributionActionLabels: Record<string, string> = {
+  ...actionLabels, cancel: "Huỷ khoản góp", reverse: "Huỷ xác nhận đã nhận", "report-transfer": "Tôi đã chuyển", "confirm-received": "Đã nhận",
+};
+const contributionReasons: Record<string, string> = {
+  reissue: "Dùng khi thành viên chưa chuyển tiền và mã cũ không còn dùng được.",
+  waive: "Dùng khi người này không cần đóng khoản này nữa.",
+  cancel: "Dùng khi khoản thu được tạo nhầm.",
+  reverse: "Dùng khi bạn bấm Đã nhận nhầm.",
 };
 /** `tripBudget` is the trip's planned budget; it only pre-fills the field and stays editable. */
 export function enableForm(tripId: string, members: Membership[], self: string, tripBudget?: string | null): FinanceFormSpec {
@@ -113,8 +124,8 @@ export function contributionRequestEditForm(fund: Fund, row: ContributionRequest
 export function contributionForm(fund: Fund, row: Contribution, action: Parameters<typeof commands.contribution>[2], who: Namer = unnamedMember): FinanceFormSpec {
   if (action === "reissue") {
     return {
-      title: actionLabels.reissue,
-      description: "Khoản cũ sẽ bị hủy. Khoản mới giữ nguyên người góp và số tiền, dùng tài khoản nhận mặc định của người giữ quỹ hiện tại.",
+      title: contributionActionLabels.reissue,
+      description: contributionReasons.reissue,
       summary: [{ label: "Số tiền", value: money(row.amount) }, { label: "Người góp", value: who(row.member_user_id) }],
       fields: [reasonField],
       build: values => commands.contribution(fund, row, action, { reason: text(values.reason ?? "", "Lý do") }),
@@ -122,11 +133,11 @@ export function contributionForm(fund: Fund, row: Contribution, action: Paramete
   }
   if (action === "confirm-received" && row.previous_holder_confirmation_required) {
     return {
-      title: actionLabels[action],
-      description: "Khoản này được chuyển cho người giữ quỹ trước. Chỉ ghi thu sau khi đã đối chiếu với họ.",
+      title: contributionActionLabels[action],
+      description: previousHolderQuestion(row, who)!,
       summary: [{ label: "Số tiền", value: money(row.amount) }, { label: "Người góp", value: who(row.member_user_id) }],
       fields: [{ key: "verified", label: "Đối chiếu giao dịch", multiple: true,
-        options: [{ value: "yes", label: "Tôi đã kiểm tra người giữ quỹ trước đã nhận đủ tiền" }] }],
+        options: [{ value: "yes", label: `Tôi đã nhận lại đủ ${money(row.amount)}` }] }],
       build: values => {
         if (values.verified !== "yes") throw new Error("Cần đối chiếu với người giữ quỹ trước khi xác nhận.");
         return commands.contribution(fund, row, action, { previous_holder_transfer_confirmed: true });
@@ -134,9 +145,9 @@ export function contributionForm(fund: Fund, row: Contribution, action: Paramete
     };
   }
   const reason = ["waive", "cancel", "reject-transfer", "reverse"].includes(action);
-  return { title: actionLabels[action], review: false,
+  return { title: contributionActionLabels[action], review: false,
     summary: [{ label: action === "amount" ? "Số tiền hiện tại" : "Số tiền", value: money(row.amount) }, { label: "Người góp", value: who(row.member_user_id) }],
-    description: reason ? reasonDescription : action === "confirm-received" ? "Chỉ xác nhận sau khi đối chiếu đã nhận đủ tiền; xác nhận sẽ ghi thu vào sổ quỹ." : action === "report-transfer" ? "Báo đã chuyển chưa làm tăng số dư. Người giữ quỹ sẽ xác nhận khi nhận đủ." : "Chỉ sửa khoản còn chờ; không thay đổi tài khoản nhận đã chốt.",
+    description: contributionReasons[action] ?? (reason ? reasonDescription : action === "confirm-received" ? "Chỉ xác nhận sau khi đối chiếu đã nhận đủ tiền; xác nhận sẽ ghi thu vào sổ quỹ." : action === "report-transfer" ? "Báo đã chuyển chưa làm tăng số dư. Người giữ quỹ sẽ xác nhận khi nhận đủ." : "Chỉ sửa khoản còn chờ; không thay đổi tài khoản nhận đã chốt."),
     initial: { amount: row.amount }, fields: action === "amount" ? [amountField] : reason ? [reasonField] : [], destructive: reason,
     receipt: action === "report-transfer" ? { fundId: fund.id, field: "evidence_object_key" } : undefined,
     build: values => commands.contribution(fund, row, action, action === "amount" ? { amount: parseMoney(values.amount ?? "") } : reason ? { reason: text(values.reason ?? "", "Lý do") } : {}) };
@@ -198,15 +209,20 @@ export function handoverCreateForm(fund: Fund, members: Membership[], self: stri
     fields: [{ key: "holder", label: "Người giữ quỹ mới", options: candidates }],
     build: values => { if (!candidates.some(option => option.value === values.holder)) throw new Error("Chọn thành viên đang tham gia, khác người giữ quỹ hiện tại."); return commands.handover(fund, values.holder); } };
 }
-export function handoverActionForm(fund: Fund, row: HolderHandover, action: "accept" | "refresh-snapshot" | "confirm" | "cancel", who: Namer = unnamedMember, self?: string): FinanceFormSpec {
-  const amount = row.snapshot ? money(row.snapshot.current_balance) : "số dư";
-  const title = action === "accept" ? "Đồng ý nhận giữ quỹ" : action === "refresh-snapshot" ? "Cập nhật bản chốt" : action === "cancel" ? "Hủy bàn giao" : self === row.old_holder_user_id ? "Xác nhận đã bàn giao tiền" : "Xác nhận đã nhận đủ tiền";
-  const description = action === "accept" ? "Hệ thống chốt số dư hiện tại; sau đó hai bên giao nhận tiền và cùng xác nhận."
+export function handoverActionForm(fund: Fund, row: HolderHandover, action: HandoverAction, who: Namer = unnamedMember, viewer?: HandoverViewer): FinanceFormSpec {
+  const cash = handoverCash(row), amount = cash === undefined ? "tiền quỹ" : money(cash);
+  const reason = action === "cancel" || action === "dispute";
+  const old = viewer?.userId === row.old_holder_user_id;
+  const description = action === "accept" ? "Hệ thống chốt số tiền cần bàn giao; sau đó hai bên giao nhận tiền và cùng xác nhận."
     : action === "refresh-snapshot" ? "Số liệu quỹ đã thay đổi sau khi chốt. Cập nhật bản chốt rồi cả hai bên xác nhận lại."
-    : action === "cancel" ? "Hủy không hoàn tác việc giao tiền đã làm bên ngoài ứng dụng; hai bên tự đối chiếu."
-    : self === row.old_holder_user_id ? `Xác nhận bạn đã giao ${amount} cho ${who(row.new_holder_user_id)}.` : `Xác nhận bạn đã nhận ${amount} từ ${who(row.old_holder_user_id)}. Khi cả hai bên xác nhận, bạn trở thành người giữ quỹ.`;
-  return { title, description, review: false, fields: action === "cancel" ? [reasonField] : [], destructive: action === "cancel",
-    build: values => commands.handoverAction(fund, row, action, action === "cancel" ? text(values.reason ?? "", "Lý do") : undefined) };
+    : action === "dispute" ? "Các xác nhận giao/nhận trước đó sẽ được gỡ, bàn giao vẫn mở. Hai bên kiểm tra lại rồi xác nhận lại hoặc huỷ bàn giao."
+    : action === "cancel" ? (row.status === "NOMINATED" ? "Người giữ quỹ hiện tại không đổi." : "Người giữ quỹ hiện tại không đổi. Nếu đã đưa tiền cho nhau, hai bên tự trả lại.")
+    : old ? `Xác nhận bạn đã giao ${amount} cho ${who(row.new_holder_user_id)}. Khi cả hai bên xác nhận, ${who(row.new_holder_user_id)} trở thành người giữ quỹ.`
+    : `Xác nhận bạn đã nhận ${amount} từ ${who(row.old_holder_user_id)}. Khi cả hai bên xác nhận, bạn trở thành người giữ quỹ.`;
+  return { title: handoverActionLabel(row, action, viewer), description, review: false,
+    ...(action === "confirm" ? { summary: handoverMoneyRows(row) } : {}),
+    fields: reason ? [reasonField] : [], destructive: reason,
+    build: values => commands.handoverAction(fund, row, action, reason ? text(values.reason ?? "", "Lý do") : undefined) };
 }
 export const bankTransferResolutionLabels: Record<BankTransferResolution, string> = {
   RETURNED_TO_SENDER: "Đã hoàn lại cho người chuyển",

@@ -13,10 +13,11 @@ import { Sheet } from "@/shared/ui/sheet";
 import { closureChecklist, type ChecklistTarget } from "../closure-readiness";
 import { money, statusLabels } from "../model";
 import type { Closure, Fund } from "../types";
+import { useFollow, type Follow } from "../use-fund-sync";
 import { InfoCard } from "./sheet-parts";
 
 /** One closure snapshot: who has confirmed, and the confirm / remind / cancel actions. */
-export function ClosureSheet({ closureId, owner, userId, who, writable, busy, blockedReason, onClose, onAction }: {
+export function ClosureSheet({ closureId, owner, userId, who, writable, busy, blockedReason, follow, onClose, onAction }: {
   closureId: string;
   owner: boolean;
   userId: string;
@@ -24,11 +25,13 @@ export function ClosureSheet({ closureId, owner, userId, who, writable, busy, bl
   writable: boolean;
   busy: boolean;
   blockedReason?: string;
+  follow: Follow;
   onClose(): void;
   onAction(row: Closure, action: "confirm" | "cancel" | "remind"): void;
 }) {
   const api = useApi();
   const resource = useResource(useCallback((signal: AbortSignal) => api.finance.closure(closureId, signal), [api, closureId]));
+  useFollow(follow, resource.refresh);
   const [expanded, setExpanded] = useState(false);
   const row = resource.data;
   const disabled = busy || !!blockedReason || resource.loading || !!resource.error;
@@ -124,16 +127,18 @@ function SnapshotRow({ entry, who }: { entry: Record<string, unknown>; who(userI
  * "Trước khi chốt quỹ": the server's own rule list. Every open item is resolved one by one; there
  * is deliberately no bulk waive.
  */
-export function ClosureChecklist({ fund, canRequest, locked, onRequest, onOpen }: {
+export function ClosureChecklist({ fund, canRequest, locked, follow, onRequest, onOpen }: {
   fund: Fund;
   canRequest: boolean;
   locked: boolean;
+  follow: Follow;
   onRequest(): void;
   onOpen(target: ChecklistTarget): void;
 }) {
   const { colors } = useTheme();
   const api = useApi();
   const readiness = useResource(useCallback((signal: AbortSignal) => api.finance.closureReadiness(fund.id, signal), [api, fund.id]), fund.status === "OPEN");
+  useFollow(follow, readiness.refresh);
   if (fund.status !== "OPEN") return null;
   const items = readiness.data ? closureChecklist(readiness.data) : [];
   const ready = !!readiness.data?.ready;

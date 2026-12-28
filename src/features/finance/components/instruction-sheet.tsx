@@ -20,6 +20,7 @@ import { bankDisplayName } from "../bank-names";
 import { AUTOFILL_BANK_APPS, bankAppDeeplink, instructionQrPayload } from "../extended-model";
 import { money } from "../model";
 import type { PaymentInstruction } from "../types";
+import { useFollow, type Follow } from "../use-fund-sync";
 import { InfoCard } from "./sheet-parts";
 
 // The app scheme from app.json. Not createURL(): in Expo Go that is exp://<LAN IP>:<port>,
@@ -33,7 +34,14 @@ function deeplinkFor(row: PaymentInstruction, appId: string): string | undefined
 }
 
 /** How to pay one contribution: the VietQR, the transfer details to copy, and bank app shortcuts. */
-export function InstructionSheet({ contributionId, onClose, onPayos }: { contributionId: string; onClose(): void; onPayos?: () => void }) {
+export function InstructionSheet({ contributionId, stopped, follow, onClose, onPayos }: {
+  contributionId: string;
+  /** Set once this QR must not be paid any more, even while the sheet is open. */
+  stopped?: string;
+  follow: Follow;
+  onClose(): void;
+  onPayos?: () => void;
+}) {
   const { colors } = useTheme();
   const api = useApi();
   const { width } = useWindowDimensions();
@@ -45,8 +53,9 @@ export function InstructionSheet({ contributionId, onClose, onPayos }: { contrib
     if (instruction.contribution_id !== contributionId) throw new Error("Chỉ dẫn thanh toán không hợp lệ.");
     // Drawn here from the payload, and only if it encodes exactly this instruction.
     return { ...instruction, qr_payload: instructionQrPayload(instruction) };
-  }, [api, contributionId]));
-  const row = resource.data;
+  }, [api, contributionId]), !stopped);
+  useFollow(follow, resource.refresh);
+  const row = stopped ? undefined : resource.data;
   const copy = async (value: string, done: string) => {
     try { await Clipboard.setStringAsync(value); setCopied(done); }
     catch { setCopied("Không sao chép được. Hãy chọn và sao chép thủ công."); }
@@ -72,7 +81,7 @@ export function InstructionSheet({ contributionId, onClose, onPayos }: { contrib
       onClose={onClose}
       footer={payos ? <Button label="Thanh toán qua payOS" accessibilityLabel={`Thanh toán ${money(row!.amount)} qua payOS`} onPress={onPayos!} /> : undefined}
     >
-      <ResourceState loading={resource.loading} error={resource.error} hasData={!!row} onRetry={() => void resource.reload()} />
+      {stopped ? <Callout icon={CircleAlert} tone="warning" live>{stopped}</Callout> : <ResourceState loading={resource.loading} error={resource.error} hasData={!!row} onRetry={() => void resource.reload()} />}
       {row && (
         <>
           {payos && (

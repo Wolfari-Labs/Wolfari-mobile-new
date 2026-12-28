@@ -89,7 +89,7 @@ export function DressVotes({ api, tripId, timezone, plan }: { api: Api; tripId: 
   );
 }
 
-function VoteCard({ api, tripId, timezone, proposal, state, now, reload }: { api: Api; tripId: string; timezone: string; proposal: Proposal; state: VoteState; now: number; reload: () => Promise<void> }) {
+function VoteCard({ api, tripId, timezone, proposal, state, now, reload }: { api: Api; tripId: string; timezone: string; proposal: Proposal; state: VoteState; now: number; reload: () => Promise<unknown> }) {
   const command = useCommand();
   const [picked, setPicked] = useState<Record<string, string>>({});
   const round = latestRound(proposal);

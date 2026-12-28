@@ -158,11 +158,11 @@ export const financeCommands = {
   /** FR-FN06: Owner nominates; nominee accepts; both Holders confirm the same snapshot. */
   handover: (fund: Fund, new_holder_user_id: string) =>
     command("Đề cử người giữ quỹ mới", `/funds/${id(fund.id)}/holder-handovers`, { new_holder_user_id, expected_finance_version: fund.finance_version }),
-  handoverAction: (fund: Fund, row: HolderHandover, action: "accept" | "refresh-snapshot" | "confirm" | "cancel", reason?: string) =>
+  handoverAction: (fund: Fund, row: HolderHandover, action: "accept" | "refresh-snapshot" | "confirm" | "dispute" | "cancel", reason?: string) =>
     command("Cập nhật bàn giao quỹ", `/holder-handovers/${id(row.id)}/${action}`, {
       ...versions(fund, row),
       ...(action === "confirm" && row.snapshot_finance_version ? { expected_snapshot_finance_version: row.snapshot_finance_version } : {}),
-      ...(action === "cancel" ? { reason } : {}),
+      ...(action === "cancel" || action === "dispute" ? { reason } : {}),
     }),
   closure: (fund: Fund) => command("Yêu cầu chốt quỹ", `/funds/${id(fund.id)}/closures`, versions(fund)),
   resolveBankTransfer: (fund: Fund, transferId: string, resolution: BankTransferResolution, note: string) =>
@@ -306,6 +306,9 @@ export function createFinanceApi(client: ApiClient) {
         const value = decodeRow<HolderHandover>(row, { field: 'fund_id', id: fundId });
         if (!['NOMINATED', 'ACCEPTED', 'COMPLETED', 'CANCELLED'].includes(value.status) || value.old_holder_user_id === value.new_holder_user_id)
           throw new ApiError('INVALID_RESPONSE', 'Bàn giao quỹ không hợp lệ.');
+        const { snapshot } = value;
+        for (const amount of snapshot ? [snapshot.current_balance, snapshot.cash_to_hand_over, snapshot.reported_refund_amount, snapshot.reported_contribution_amount] : [])
+          if (amount !== undefined && amount !== null) validateMoney(amount);
         return value;
       });
     },

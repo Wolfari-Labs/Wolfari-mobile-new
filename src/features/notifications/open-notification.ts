@@ -10,6 +10,7 @@ export function openNotification(data?: Record<string, unknown>) {
   else if (destination.screen === "packing") router.push({ pathname: "/trip/[id]/packing", params: { id: destination.tripId } });
   else if (destination.screen === "itinerary") router.push({ pathname: "/trip/[id]/itinerary", params: { id: destination.tripId } });
   else if (destination.screen === "fund") router.push({ pathname: "/trip/[id]/fund", params: { id: destination.tripId } });
+  else if (destination.screen === "fund-manage") router.push({ pathname: "/trip/[id]/fund-manage", params: { id: destination.tripId, ...(destination.section ? { section: destination.section } : {}) } });
   else if (destination.screen === "price") router.push({ pathname: "/trip/[id]/price-watch", params: { id: destination.tripId } });
   else router.push({ pathname: "/trip/[id]", params: { id: destination.tripId } });
 }

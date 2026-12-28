@@ -1,5 +1,16 @@
 import { ApiError } from "./api-client.ts";
 
+/** `error.details.reason` of a refused fund or trip change. An unknown reason keeps the general message. */
+const conflicts: Record<string, string> = {
+  HANDOVER_IN_PROGRESS: "Quỹ đang được bàn giao nên chưa làm được việc này. Hãy thử lại khi bàn giao hoàn tất hoặc được huỷ.",
+  HANDOVER_CONFIRMED: "Đã có người xác nhận giao/nhận tiền nên không huỷ ngang được. Nếu xác nhận đó sai, người giao hoặc người nhận hãy báo lại trước.",
+  CLOSURE_PENDING: "Quỹ đang chờ chốt nên chưa làm được việc này. Hoàn tất hoặc hủy phiên chốt quỹ rồi thử lại.",
+  OPERATION_IN_PROGRESS: "Nhóm đang có một thao tác khác được xử lý. Chờ một lát rồi thử lại.",
+  OPERATION_NEEDS_REVIEW: "Một thao tác trước đó của nhóm đang chờ bộ phận vận hành kiểm tra. Chưa thể thay đổi quỹ cho đến khi kiểm tra xong.",
+  TRIP_ARCHIVED: "Chuyến đi đã lưu trữ nên chỉ xem được, không thay đổi được quỹ.",
+  DESTINATION_HOLDER_CHANGED: "Người giữ quỹ đã đổi nên mã này không còn dùng được. Đừng chuyển theo mã cũ, hãy chờ mã mới.",
+};
+
 export function errorMessage(error: unknown, fallback = "Chưa thể hoàn tất. Vui lòng thử lại."): string {
   if (error instanceof ApiError) {
     if (error.code === 'PAYMENT_PROVIDER_NOT_CONFIGURED') return 'Máy chủ chưa cấu hình MoMo Test. Cần bộ khóa sandbox và địa chỉ nhận kết quả thanh toán.';
@@ -14,6 +25,7 @@ export function errorMessage(error: unknown, fallback = "Chưa thể hoàn tất
     if (error.code === "VERSION_CONFLICT") return "Dữ liệu vừa được cập nhật. Tải lại thông tin và kiểm tra trước khi gửi yêu cầu mới.";
     if (error.code === "FINANCE_OBLIGATION_BLOCKED") return "Chưa thể rời hoặc xóa thành viên vì còn nghĩa vụ tài chính cần giải quyết.";
     if (error.reason === "INSUFFICIENT_AVAILABLE_BALANCE") return "Quỹ không đủ số dư khả dụng cho khoản chi này. Cần thêm tiền vào quỹ (đóng góp được xác nhận) rồi xác nhận lại.";
+    if (error.code === "STATE_CONFLICT" && error.reason && Object.hasOwn(conflicts, error.reason)) return conflicts[error.reason];
     if (error.code === "STATE_CONFLICT") return "Trạng thái hiện tại chưa cho phép thao tác. Kiểm tra các giao dịch và yêu cầu đang chờ trước khi thử lại.";
     if (error.status === 409) return "Dữ liệu hoặc trạng thái vừa thay đổi. Tải lại rồi kiểm tra trước khi thử lại.";
     if (error.status === 403) return "Bạn chưa có quyền thực hiện thao tác này trong chuyến đi.";

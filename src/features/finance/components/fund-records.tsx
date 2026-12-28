@@ -22,9 +22,9 @@ import { EmptyState } from "@/shared/ui/empty-state";
 import { Sheet } from "@/shared/ui/sheet";
 import { cn } from "@/shared/ui/cn";
 import { paymentSandboxEnabled } from "@/features/payments/sandbox-config";
-import { actionLabels, contributionForm, contributionRequestEditForm, expenseActionForm, expenseForm } from "../forms";
+import { actionLabels, contributionActionLabels, contributionForm, contributionRequestEditForm, expenseActionForm, expenseForm } from "../forms";
 import { historyTimeLabel } from "../history-labels";
-import { contributionActions, expenseActions, money, type FinanceActor } from "../model";
+import { contributionActions, expenseActions, holderChangedNotice, money, previousHolderQuestion, type FinanceActor } from "../model";
 import type { Contribution, ContributionRequest, Expense, Fund, Transaction } from "../types";
 import type { FinanceFormSpec } from "../form-spec";
 import { categoryLook, statusLook } from "./fund-look";
@@ -99,7 +99,8 @@ export function ExpenseList({ expenses, fund, timezone, actor, locked, members, 
   open(spec: FinanceFormSpec): void;
   onAdd?: () => void;
 }) {
-  const [selected, setSelected] = useState<Expense>();
+  const [selectedId, setSelected] = useState<string>();
+  const selected = expenses.find((row) => row.id === selectedId);
   // Rows there when the list opened came with the page; only later ones are new.
   const [known] = useState(() => new Set(expenses.map((row) => row.id)));
   const recorderOf = (row: Expense) => members.find((member) => member.user_id === row.created_by_user_id)?.display_name || who(row.created_by_user_id);
@@ -124,7 +125,7 @@ export function ExpenseList({ expenses, fund, timezone, actor, locked, members, 
               đã chi {money(sum(rows.filter((row) => row.status === "CONFIRMED").map((row) => row.amount)))}
             </Text>
           </View>
-          {rows.map((row) => <ExpenseCard key={row.id} row={row} recorder={recorderOf(row)} fresh={!known.has(row.id)} onPress={() => setSelected(row)} />)}
+          {rows.map((row) => <ExpenseCard key={row.id} row={row} recorder={recorderOf(row)} fresh={!known.has(row.id)} onPress={() => setSelected(row.id)} />)}
         </View>
       ))}
       {selected && (
@@ -264,19 +265,23 @@ function ContributionRow({ item, request, fund, userId, actor, locked, who, open
   const mine = item.member_user_id === userId;
   const actions = contributionActions(item, allocationActor);
   const payable = allocationActor.writable && mine && item.status === "PENDING" && item.instruction_valid !== false;
+  const notice = allocationActor.writable && mine ? holderChangedNotice(item, who) : undefined;
+  const question = actions.includes("confirm-received") ? previousHolderQuestion(item, who) : undefined;
   return (
     <View className="gap-2.5 border-t border-border pt-3">
       <View className="flex-row items-center gap-3">
         <Avatar name={who(item.member_user_id)} size={36} ring={false} />
         <View className="min-w-0 flex-1 items-start gap-1">
           <Text numberOfLines={1} className="font-sans-bold text-[14px] text-ink">{mine ? "Khoản đóng của bạn" : who(item.member_user_id)}</Text>
-          <Status status={item.status} />
+          {item.status === "REVERSED" ? <Badge label="Đã huỷ xác nhận" tone="info" /> : <Status status={item.status} />}
         </View>
         <Text className="font-sans-extrabold text-[15px] text-ink" style={{ fontVariant: ["tabular-nums"] }}>{money(item.amount)}</Text>
       </View>
       {item.waived_reason && <Text className="pl-12 font-sans text-[12px] text-muted-foreground">Lý do miễn: {item.waived_reason}</Text>}
       {item.cancelled_reason && <Text className="pl-12 font-sans text-[12px] text-muted-foreground">Lý do hủy: {item.cancelled_reason}</Text>}
       {item.rejected_reason && <Text className="pl-12 font-sans text-[12px] text-danger">Lý do từ chối gần nhất: {item.rejected_reason}</Text>}
+      {notice && <Callout icon={CircleAlert} tone="warning">{notice}</Callout>}
+      {question && <Callout icon={CircleAlert} tone="warning">{question}</Callout>}
       {(payable || actions.length > 0) && (
         <View className="flex-row flex-wrap gap-2 pl-12">
           <AttemptGate item={item} locked={locked} onOpen={onPay}>
@@ -286,10 +291,10 @@ function ContributionRow({ item, request, fund, userId, actor, locked, who, open
             {actions.map((action) => (
               <Button
                 key={action}
-                label={actionLabels[action]}
+                label={contributionActionLabels[action]}
                 size="sm"
                 variant={action === "waive" || action === "cancel" || action === "reject-transfer" || action === "reverse" ? "ghost" : "outline"}
-                accessibilityLabel={`${actionLabels[action]} · ${who(item.member_user_id)} · ${money(item.amount)}`}
+                accessibilityLabel={`${contributionActionLabels[action]} · ${who(item.member_user_id)} · ${money(item.amount)}`}
                 disabled={locked}
                 onPress={() => open(contributionForm(fund, item, action, who))}
               />

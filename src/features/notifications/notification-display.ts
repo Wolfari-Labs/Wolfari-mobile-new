@@ -6,7 +6,7 @@ export function notificationLook(type: string): NotificationLook {
   if (type.includes("PACKING")) return { icon: "packing", tone: "accent" };
   if (type.startsWith("PRICE_")) return { icon: "price", tone: "info" };
   if (type.includes("CLOSURE")) return { icon: "closure", tone: "primary" };
-  if (/CONTRIBUTION|TRANSFER|REFUND|FINANCE|EXPENSE/.test(type)) return { icon: "fund", tone: "primary" };
+  if (/CONTRIBUTION|TRANSFER|REFUND|FINANCE|EXPENSE|HANDOVER/.test(type)) return { icon: "fund", tone: "primary" };
   if (/PLAN|ACTIVITY|ITINERARY|REMINDER/.test(type)) return { icon: "plan", tone: "info" };
   return { icon: "bell", tone: "primary" };
 }

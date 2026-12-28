@@ -1,4 +1,4 @@
-import type { Contribution, Destination, Expense, Fund, Refund } from "./types";
+import type { Contribution, Destination, Expense, Fund, HolderHandover, Refund } from "./types";
 
 /** Never round an exact server balance through the floating-point animation. */
 export function balanceLabel(balance: string, shown: number) {
@@ -83,6 +83,31 @@ export function expenseActions(row: Expense, actor: FinanceActor) {
   }
   if (row.status === "CONFIRMED" && actor.holder) actions.push("reverse");
   return actions;
+}
+type Namer = (userId: string) => string;
+const formerHolder = (row: Contribution, who: Namer) => row.recipient_holder_user_id ? who(row.recipient_holder_user_id) : "người giữ quỹ trước";
+/** For the member: the Holder changed after this contribution was issued, so its QR must not be used. */
+export function holderChangedNotice(row: Contribution, who: Namer): string | undefined {
+  if (row.status !== "PENDING" || row.instruction_valid !== false || row.instruction_invalid_reason !== "DESTINATION_HOLDER_CHANGED") return undefined;
+  return `Người giữ quỹ đã đổi. Nếu bạn đã chuyển cho ${formerHolder(row, who)}, hãy bấm Tôi đã chuyển. Nếu chưa, hãy chờ mã mới.`;
+}
+/** For the new Holder: this money went to the former one. */
+export function previousHolderQuestion(row: Contribution, who: Namer): string | undefined {
+  if (!row.previous_holder_confirmation_required) return undefined;
+  return `${who(row.member_user_id)} đã chuyển ${money(row.amount)} cho ${formerHolder(row, who)}. Bạn đã nhận lại chưa?`;
+}
+/** Why an open QR must no longer be paid; undefined while it still can be. */
+export function instructionStopped(row: Contribution, who: Namer): string | undefined {
+  if (row.status !== "PENDING") return "Khoản góp này không còn chờ chuyển tiền. Đừng chuyển theo mã này nữa.";
+  if (row.instruction_valid !== false) return undefined;
+  return holderChangedNotice(row, who) ?? "Mã này không còn dùng được. Đừng chuyển theo mã cũ, hãy chờ mã mới.";
+}
+/** Why the Owner cannot open a round now, in the server's judgement. Older servers do not say. */
+export function contributionRequestBlock(fund: Fund, handovers: Pick<HolderHandover, "status">[] | undefined): string | undefined {
+  if (fund.viewer?.can_create_contribution_request !== false) return undefined;
+  return handovers?.some((row) => row.status === "ACCEPTED")
+    ? "Đang bàn giao quỹ nên chưa tạo được đợt góp mới. Hãy tạo sau khi bàn giao hoàn tất hoặc được huỷ."
+    : "Hiện chưa tạo được đợt góp. Kiểm tra tài khoản nhận tiền đã được người giữ quỹ xác nhận và quỹ không đang bàn giao hoặc chốt.";
 }
 /** Older responses need the Trip context. After handover, the reporting payer stays the same. */
 export type RefundContext = { holderUserId: string; ownerUserId: string | null; activeMemberCount: number };
