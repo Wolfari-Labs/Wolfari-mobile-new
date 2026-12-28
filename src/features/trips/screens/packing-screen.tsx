@@ -1,7 +1,7 @@
 import { router } from "expo-router";
 import { Plus, Sparkles } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { CircleAlert, Trash2 } from "@/shared/ui/brand-lucide";
 import { useSession } from "@/features/auth/session/session-provider";
@@ -11,10 +11,11 @@ import { useResource } from "@/shared/hooks/use-resource";
 import { Badge, Button, Callout, Chip, DateTimeField, EmptyState, IconButton, ResourceState, Screen, Segmented, Sheet, Text, TextField, TopBar, toast } from "@/shared/ui";
 import { cn } from "@/shared/ui/cn";
 import { collectPages } from "../api/pagination";
+import { PackingAvatar } from "../components/packing-avatar";
 import { FlyingDot, Fold, FoldBox, PackedCard, PackingCheck, PackingName, RollingNumber, type DotFlight, type ViewRef } from "../components/packing-motion";
 import { useTrip } from "../hooks/use-trip";
 import { memberName } from "../model/member-name";
-import { categoryIcon, categoryOrder, packingForm, packingInput, PACKING_UNITS, quantityLabel, tripCategories, type PackingForm } from "../model/packing";
+import { categoryIcon, categoryOrder, packingForm, packingInput, packingRows, PACKING_UNITS, quantityLabel, tripCategories, type PackingForm } from "../model/packing";
 import type { Membership, PackingItem } from "../types";
 import { dateLabel } from "../utils";
 
@@ -33,7 +34,7 @@ export default function PackingScreen() {
   const command = useCommand();
   const members = useResource(useCallback((signal: AbortSignal) => collectPages((cursor) => api.trips.members(id, cursor, signal), signal), [api, id]));
   const [filter, setFilter] = useState<Filter>("all");
-  const [editing, setEditing] = useState<PackingForm>();
+  const [editing, setEditing] = useState<{ form: PackingForm; taken: Set<string | null> }>();
 
   const plan = data?.plan;
   const trip = data?.trip;
@@ -58,18 +59,23 @@ export default function PackingScreen() {
   const packed = (item: PackingItem) => wanted[item.id] ?? item.status === "COMPLETED";
   const done = items.filter(packed).length;
   const landed = Math.max(0, done - flights.length);
-  const nameOf = (memberId: string | null) => {
-    const member = members.data?.find((item) => item.id === memberId);
-    return member ? (member.user_id === profile?.id ? "Bạn" : memberName(member)) : undefined;
+  const byMember = useMemo(() => new Map(members.data?.map((member) => [member.id, member])), [members.data]);
+  const carrier = (item: PackingItem) => {
+    const member = item.assigned_member_id ? byMember.get(item.assigned_member_id) : undefined;
+    const self = !!member && member.user_id === profile?.id;
+    const name = self ? profile.full_name : member ? memberName(member) : "Bạn đồng hành";
+    return { item, member, name, label: self ? "Bạn" : name };
   };
 
   const groups = useMemo(() => {
     const byCategory = new Map<string, PackingItem[]>();
     for (const item of items) {
       const key = item.category || "Khác";
-      byCategory.set(key, [...(byCategory.get(key) ?? []), item]);
+      if (!byCategory.has(key)) byCategory.set(key, []);
+      byCategory.get(key)!.push(item);
     }
-    return [...byCategory.entries()].sort(([a], [b]) => categoryOrder(a, b));
+    return [...byCategory.entries()].sort(([a], [b]) => categoryOrder(a, b))
+      .map(([category, entries]) => ({ category, entries, rows: packingRows(entries) }));
   }, [items]);
   const fits = (item: PackingItem) =>
     filter === "todo" ? !packed(item) : filter === "done" ? packed(item) : filter === "mine" ? !!myMember && item.assigned_member_id === myMember.id : true;
@@ -149,8 +155,29 @@ export default function PackingScreen() {
     );
   }
 
-  const openNew = () => trip && setEditing(packingForm(undefined, trip.timezone));
-  const openItem = (item: PackingItem) => trip && setEditing(packingForm(item, trip.timezone));
+  const openNew = () => trip && setEditing({ form: packingForm(undefined, trip.timezone), taken: new Set() });
+  function openItem(item: PackingItem, row: PackingItem[]) {
+    if (!trip) return;
+    // Additional IDs create new copies. Never resubmit another carrier's existing copy.
+    const taken = new Set(row.filter((other) => other.id !== item.id).map((other) => other.assigned_member_id));
+    setEditing({ form: packingForm(item, trip.timezone), taken });
+  }
+
+  function check(item: PackingItem, owner?: string) {
+    const checked = packed(item);
+    return (
+      <PackingCheck
+        disabled={!(canComplete || sending) || !allowed(item)}
+        checked={checked}
+        label={`${checked ? "Bỏ đánh dấu" : "Đánh dấu đã xếp"} ${item.name}${owner ? ` · ${owner}` : ""}`}
+        boxRef={(view) => {
+          if (view) boxes.current.set(item.id, view);
+          else boxes.current.delete(item.id);
+        }}
+        onPress={() => toggle(item)}
+      />
+    );
+  }
 
   return (
     <View ref={page} collapsable={false} className="flex-1">
@@ -191,7 +218,10 @@ export default function PackingScreen() {
               ...(myMember ? [{ value: "mine" as const, label: "Của tôi" }] : []),
             ]}
             value={filter}
-            onChange={setFilter}
+            onChange={(value) => {
+              setLingering({});
+              setFilter(value);
+            }}
           />
         )}
 
@@ -205,13 +235,13 @@ export default function PackingScreen() {
         {groups.length > 0 && (
           // The room between two groups belongs to the fold of the lower one.
           <View className="-mt-4">
-            {groups.map(([category, rows]) => {
-              const first = rows.find(shown);
-              const count = rows.filter(packed).length;
+            {groups.map(({ category, entries, rows }) => {
+              const first = rows.find((row) => row.some(shown));
+              const count = entries.filter(packed).length;
               return (
                 <View key={category}>
                   <Fold open={!!first}>
-                    <View accessible accessibilityLabel={`${category}, đã xếp ${count} trên ${rows.length}`} className="flex-row items-center px-1 pb-2 pt-4">
+                    <View accessible accessibilityLabel={`${category}, đã xếp ${count} trên ${entries.length}`} className="flex-row items-center px-1 pb-2 pt-4">
                       <Text size="xs" weight="extrabold" tone="muted" className="leading-[16px] uppercase tracking-[1.3px]">{`${categoryIcon(category)}  ${category} · `}</Text>
                       <RollingNumber value={count} height={16}>
                         {(value) => (
@@ -220,33 +250,64 @@ export default function PackingScreen() {
                           </Text>
                         )}
                       </RollingNumber>
-                      <Text size="xs" weight="extrabold" tone="muted" className="leading-[16px] tracking-[1.3px]">{`/${rows.length}`}</Text>
+                      <Text size="xs" weight="extrabold" tone="muted" className="leading-[16px] tracking-[1.3px]">{`/${entries.length}`}</Text>
                     </View>
                   </Fold>
                   <FoldBox open={!!first}>
-                    {rows.map((item) => {
-                      const checked = packed(item);
-                      const owner = nameOf(item.assigned_member_id);
+                    {rows.map((row) => {
+                      const visible = row.filter(shown);
+                      // Keep content mounted while Fold animates the last assignment away.
+                      const displayed = visible.length ? visible : row;
+                      const item = displayed[0];
+                      const multi = displayed.length > 1;
+                      const owners = displayed.map(carrier);
+                      const details = (
+                        <>
+                          <PackingName name={item.name} packed={displayed.every(packed)} />
+                          <Text size="sm" tone="muted" numberOfLines={1}>
+                            {[quantityLabel(item.quantity, item.unit), item.due_at && trip ? `hạn ${dateLabel(item.due_at, trip.timezone)}` : undefined, item.note].filter(Boolean).join(" · ")}
+                          </Text>
+                        </>
+                      );
                       return (
-                        <Fold key={item.id} open={shown(item)}>
-                          <View className={cn("min-h-[61px] flex-row items-center gap-3 border-t px-4 py-2.5", (first ?? rows[0]) !== item ? "border-border" : "border-transparent")}>
-                            <PackingCheck
-                              disabled={!(canComplete || sending) || !allowed(item)}
-                              checked={checked}
-                              label={`${checked ? "Bỏ đánh dấu" : "Đánh dấu đã xếp"} ${item.name}`}
-                              boxRef={(view) => {
-                                if (view) boxes.current.set(item.id, view);
-                                else boxes.current.delete(item.id);
-                              }}
-                              onPress={() => toggle(item)}
-                            />
-                            <Pressable accessibilityRole="button" accessibilityLabel={`Sửa ${item.name}`} disabled={!canEdit} onPress={() => openItem(item)} className="flex-1 gap-0.5 active:opacity-70">
-                              <PackingName name={item.name} packed={checked} />
-                              <Text size="sm" tone="muted" numberOfLines={1}>
-                                {[quantityLabel(item.quantity, item.unit), item.due_at && trip ? `hạn ${dateLabel(item.due_at, trip.timezone)}` : undefined, item.note].filter(Boolean).join(" · ")}
-                              </Text>
-                            </Pressable>
-                            {owner && <Badge label={owner} tone={owner === "Bạn" ? "primary" : "neutral"} />}
+                        <Fold key={row[0].id} open={visible.length > 0}>
+                          <View className={cn("min-h-[61px] flex-row items-center gap-3 border-t px-4", multi ? "py-1" : "py-2.5", (first ?? rows[0]) !== row ? "border-border" : "border-transparent")}>
+                            {multi ? (
+                              <>
+                                <View className="min-w-0 flex-1 gap-0.5">
+                                  {details}
+                                  <Text size="xs" weight="semibold" tone="muted" numberOfLines={1}>
+                                    {owners.map(({ label }) => label).join(", ")}
+                                  </Text>
+                                </View>
+                                <ScrollView horizontal alwaysBounceHorizontal={false} style={{ flexGrow: 0, maxWidth: "50%" }}>
+                                  {owners.map(({ item: copy, member, name, label }) => (
+                                    <View key={copy.id} className="w-11 items-center">
+                                      <Pressable
+                                        accessibilityRole={canEdit ? "button" : "image"}
+                                        accessibilityLabel={canEdit ? `Sửa ${copy.name} · ${label}` : label}
+                                        disabled={!canEdit}
+                                        onPress={() => openItem(copy, row)}
+                                        className="h-11 w-11 items-center justify-center active:opacity-70"
+                                      >
+                                        <PackingAvatar member={member} name={name} />
+                                      </Pressable>
+                                      <View className={cn("h-11 w-11 items-center justify-center", !allowed(copy) && "opacity-50")}>
+                                        {check(copy, label)}
+                                      </View>
+                                    </View>
+                                  ))}
+                                </ScrollView>
+                              </>
+                            ) : (
+                              <>
+                                {check(item)}
+                                <Pressable accessibilityRole="button" accessibilityLabel={`Sửa ${item.name}`} disabled={!canEdit} onPress={() => openItem(item, row)} className="flex-1 gap-0.5 active:opacity-70">
+                                  {details}
+                                </Pressable>
+                                {owners[0].member && <Badge label={owners[0].label} tone={owners[0].label === "Bạn" ? "primary" : "neutral"} />}
+                              </>
+                            )}
                           </View>
                         </Fold>
                       );
@@ -262,9 +323,9 @@ export default function PackingScreen() {
 
         {editing && data && members.data && (
           <PackingSheet
-            key={editing.id ?? "new"}
-            initial={editing}
-            members={members.data.filter((member) => !member.left_at)}
+            key={editing.form.id ?? "new"}
+            initial={editing.form}
+            members={members.data.filter((member) => !member.left_at && !editing.taken.has(member.id))}
             selfUserId={profile?.id}
             categories={tripCategories(items)}
             onClose={() => setEditing(undefined)}

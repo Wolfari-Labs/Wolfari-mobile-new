@@ -1,6 +1,34 @@
 import type { Membership, PackingInput, PackingItem } from "../types";
 import { dateLabel, localTimestamp, parseDate } from "../utils.ts";
 
+/** Each carrier has a separate server ID and completion state. Only combine
+ * matching details for display, keeping repeated copies for one person apart. */
+export function packingRows(items: readonly PackingItem[]) {
+  const rows: PackingItem[][] = [];
+  const groups = new Map<string, { rows: PackingItem[][]; occurrences: Map<string, number> }>();
+  for (const item of items) {
+    const member = item.assigned_member_id;
+    if (!member) {
+      rows.push([item]);
+      continue;
+    }
+    const key = JSON.stringify([item.category, item.name, Number(item.quantity), item.unit, item.note, item.due_at]);
+    let group = groups.get(key);
+    if (!group) {
+      group = { rows: [], occurrences: new Map() };
+      groups.set(key, group);
+    }
+    const index = group.occurrences.get(member) ?? 0;
+    group.occurrences.set(member, index + 1);
+    if (!group.rows[index]) {
+      group.rows[index] = [];
+      rows.push(group.rows[index]);
+    }
+    group.rows[index].push(item);
+  }
+  return rows;
+}
+
 export type PackingForm = {
   id?: string;
   name: string;
