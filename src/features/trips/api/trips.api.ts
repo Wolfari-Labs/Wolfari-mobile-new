@@ -208,6 +208,8 @@ export function createTripsApi(client: ApiClient) {
         `/trips/${id(tripId)}/members?limit=100${cursor ? `&cursor=${id(cursor)}` : ""}${includeLeft ? "&include_left=true" : ""}`,
         { signal },
       ),
+    memberAvatar: (tripId: string, memberId: string, signal?: AbortSignal) =>
+      client.request<Blob>(`/trips/${id(tripId)}/members/${id(memberId)}/avatar`, { responseType: "blob", signal }),
     savePacking: (tripId: string, itemId: string | undefined, input: PackingInput, key: string) =>
       client.request<PackingItem>(`/trips/${id(tripId)}/packing-items${itemId ? `/${id(itemId)}` : ""}`, write(itemId ? "PATCH" : "POST", input, key)),
     /** All of them or none; at most 50 at a time. */

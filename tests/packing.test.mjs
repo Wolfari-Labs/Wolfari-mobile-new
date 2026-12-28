@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { packingForm, packingInput } from "../src/features/trips/model/packing.ts";
+import { packingForm, packingInput, packingRows } from "../src/features/trips/model/packing.ts";
 import { createTripsApi } from "../src/features/trips/api/trips.api.ts";
 
 const member = { id: "membership", user_id: "user", left_at: null };
@@ -12,6 +12,38 @@ const initial = {
   assignee: member.id,
   due: "01/12/2026",
 };
+
+test("one packing row can contain multiple carriers without combining their actions or repeat items", () => {
+  const first = { ...packingInput(initial, context), id: "a", status: "TODO", can_change_completion: true };
+  const second = { ...first, id: "b", assigned_member_id: "other", status: "COMPLETED", can_change_completion: false };
+  const repeat = { ...first, id: "c" };
+  const other = { ...first, id: "d", name: "Áo" };
+  const items = [first, other, repeat, second, { ...second, id: "e" }];
+  const rows = packingRows(items);
+  assert.deepEqual(rows.map(row => row.map(item => item.id)), [["a", "b"], ["d"], ["c", "e"]]);
+  assert.equal(rows[0][0], first);
+  assert.equal(rows[0][1], second);
+  assert.equal(items.length, 5);
+});
+
+test("packing rows separate unassigned items and mismatched details", () => {
+  const first = { ...packingInput(initial, context), id: "one", quantity: "1" };
+  const second = { ...first, id: "two", assigned_member_id: "other", quantity: "1.00" };
+  assert.equal(packingRows([first, second]).length, 1);
+  for (const change of [
+    { quantity: "2" }, { category: "Đồ ăn" }, { note: "Mang thêm" }, { unit: "chai" },
+    { assigned_member_id: null }, { due_at: null },
+  ]) assert.equal(packingRows([first, { ...second, ...change }]).length, 2);
+  assert.equal(packingRows([first, second].map(item => ({ ...item, assigned_member_id: null }))).length, 2);
+});
+
+test("member thumbnails use the trip membership endpoint with an abortable binary read", async () => {
+  const signal = new AbortController().signal;
+  const api = createTripsApi({ request: async (path, options) => ({ path, options }) });
+  assert.deepEqual(await api.memberAvatar("trip", member.id, signal), {
+    path: "/trips/trip/members/membership/avatar", options: { responseType: "blob", signal },
+  });
+});
 test("shared packing uses membership IDs, exact quantities and Trip-local due dates", () => {
   const input = packingInput(initial, context);
   assert.equal(input.quantity, "1.25");
