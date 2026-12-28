@@ -8,6 +8,8 @@ export type Fund = {
   budget_amount: Money | null; current_balance: Money; reserved_refund: Money;
   available_balance: Money; status: "OPEN" | "CLOSING" | "CLOSED";
   finance_version: number; closed_at: string | null;
+  /** Absent on older servers. */
+  viewer?: { is_owner: boolean; is_holder: boolean; can_create_contribution_request: boolean };
 };
 export type DestinationInput = {
   destination_type: "VIETQR"; bank_code: string; account_number: string; account_name: string;
@@ -21,7 +23,9 @@ export type Destination = {
 /** Absent on legacy responses. An empty array explicitly disallows every action. */
 type ViewerActions = { available_actions?: string[] };
 export type Contribution = ViewerActions & {
-  instruction_valid?: boolean;
+  instruction_valid?: boolean; instruction_invalid_reason?: string | null;
+  /** Holder whose account this contribution pays into; a former one after a handover. */
+  recipient_holder_user_id?: string | null;
   previous_holder_confirmation_required?: boolean;
   id: string; request_id: string; fund_id: string; member_user_id: string; amount: Money;
   status: "PENDING" | "TRANSFER_REPORTED" | "CONFIRMED" | "WAIVED" | "CANCELLED" | "REVERSED";
@@ -68,7 +72,11 @@ export type HolderHandover = {
   id: string; fund_id: string; old_holder_user_id: string; new_holder_user_id: string; nominated_by_user_id: string;
   status: "NOMINATED" | "ACCEPTED" | "COMPLETED" | "CANCELLED";
   version: number; finance_version: number; snapshot_finance_version: number | null; snapshot_stale: boolean;
+  /** Someone confirmed since the last dispute, even when a new snapshot hides who. Absent on older servers. */
+  confirmation_outstanding?: boolean;
   snapshot: {
+    /** Money that really changes hands, and why it differs from the balance. Absent on older snapshots. */
+    cash_to_hand_over?: Money | null; reported_refund_amount?: Money | null; reported_contribution_amount?: Money | null;
     current_balance: Money; reserved_refund: Money; available_balance: Money; ledger_sequence: Money; fingerprint: string;
     pending_contribution_ids: string[]; pending_refund_ids: string[]; pending_expense_ids: string[];
     pending_payment_ids: string[]; payment_destination_ids: string[]; pending_payment_exception_ids: string[];

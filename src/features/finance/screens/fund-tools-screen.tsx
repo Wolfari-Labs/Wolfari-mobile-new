@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { History, NotebookPen, Plus, ShieldAlert } from "lucide-react-native";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { View } from "react-native";
 
 import { Pencil, Trash2 } from "@/shared/ui/brand-lucide";
@@ -15,6 +15,7 @@ import type { FinanceFormSpec } from "../form-spec";
 import { historyActionLabel, historyActorLabel, historyEntityLabel, historyTimeLabel } from "../history-labels";
 import { paymentReviewReason } from "../payment-labels";
 import type { AuditEntry, FinancialNote, Fund, PaymentException } from "../types";
+import { useFollow } from "../use-fund-sync";
 import { useFundWorkspace } from "../use-fund-workspace";
 
 type Tab = "notes" | "history" | "payment-exceptions";
@@ -98,39 +99,43 @@ export default function FundToolsScreen() {
   const fund = ws.fund;
   const actor = ws.actor;
   const [tab, setTab] = useState<Tab>("notes");
+  const fundId = fund?.id;
+  const pages = useRef(1);
   const canReconcile = !!actor && (actor.owner || actor.holder);
 
   const page = useResource(
     useCallback(
       async (signal: AbortSignal) => {
-        if (!fund) return { tab, items: [] as unknown[], next: null as string | null };
-        const result = await api.finance.list(fund.id, tab, null, signal);
-        return { tab, items: result.items as unknown[], next: result.next_cursor };
+        const items: unknown[] = [];
+        let next: string | null = null;
+        // Every page already on screen, so an update in place keeps them.
+        for (let count = 0; fundId && count < pages.current && (!count || next); count++) {
+          const result: { items: unknown[]; next_cursor: string | null } = await api.finance.list(fundId, tab, next, signal);
+          items.push(...result.items);
+          next = result.next_cursor;
+        }
+        return { tab, items, next };
       },
-      [api, fund, tab],
+      [api, fundId, tab],
     ),
-    !!fund && (tab !== "payment-exceptions" || canReconcile),
+    !!fundId && (tab !== "payment-exceptions" || canReconcile),
   );
-  const [more, setMore] = useState<{ tab: Tab; items: unknown[]; next: string | null }>();
+  useFollow(ws.follow, page.refresh);
   const [loadingMore, setLoadingMore] = useState(false);
   const base = page.data?.tab === tab ? page.data : undefined;
-  const extra = more?.tab === tab && base ? more : undefined;
-  const items = [...(base?.items ?? []), ...(extra?.items ?? [])];
-  const next = extra ? extra.next : base?.next;
+  const items = base?.items ?? [];
+  const next = base?.next;
 
   async function loadMore() {
-    if (!fund || !next || loadingMore) return;
+    if (!next || loadingMore) return;
     setLoadingMore(true);
-    try {
-      const result = await api.finance.list(fund.id, tab, next);
-      setMore((old) => ({ tab, items: [...(old?.tab === tab ? old.items : []), ...result.items], next: result.next_cursor }));
-    } finally {
-      setLoadingMore(false);
-    }
+    pages.current++;
+    if (!(await page.refresh(true))) pages.current--;
+    setLoadingMore(false);
   }
 
   const reload = async () => {
-    setMore(undefined);
+    pages.current = 1;
     await Promise.all([ws.reload(), page.reload()]);
   };
   const editable = !!actor?.writable && !ws.locked;
@@ -182,7 +187,7 @@ export default function FundToolsScreen() {
               value={tab}
               onChange={(value) => {
                 setTab(value);
-                setMore(undefined);
+                pages.current = 1;
               }}
             />
 

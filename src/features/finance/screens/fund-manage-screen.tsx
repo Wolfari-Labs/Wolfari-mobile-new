@@ -27,10 +27,12 @@ import { InfoCard } from "../components/sheet-parts";
 import type { ChecklistTarget } from "../closure-readiness";
 import { financeCommands } from "../api";
 import type { FinanceFormSpec, SummaryRow } from "../form-spec";
+import { handoverActions, handoverMoneyRows, handoverStory, HANDOVER_CANCEL_BLOCKED, confirmationOutstanding, pastHandoverTitle, splitHandovers } from "../handover";
 import { actionLabels, budgetForm, closureForm, destinationForm, handoverActionForm, handoverCreateForm, momoDestinationForm, refundActionForm, refundForm, refundVerifierForm } from "../forms";
 import { historyTimeLabel } from "../history-labels";
 import { money, refundActions, refundConfirmer, type FinanceActor, type RefundContext } from "../model";
 import type { Destination, Fund, HolderHandover } from "../types";
+import { useFollow } from "../use-fund-sync";
 import { useFundWorkspace, type FundWorkspace } from "../use-fund-workspace";
 
 type Section = "destinations" | "refunds" | "bank-transfers" | "handovers" | "closures";
@@ -109,7 +111,7 @@ function Panel({ section, ws, trip, fund, actor, onTarget }: { section: Section;
   if (section === "refunds") return <Refunds ws={ws} fund={fund} actor={actor} />;
   if (section === "bank-transfers")
     return actor.owner || actor.holder
-      ? <BankTransfers fund={fund} timezone={trip.timezone} holder={actor.holder} writable={actor.writable && !trip.current_membership.left_at} locked={ws.locked} open={ws.open} who={ws.who} />
+      ? <BankTransfers fund={fund} timezone={trip.timezone} holder={actor.holder} writable={actor.writable && !trip.current_membership.left_at} locked={ws.locked} follow={ws.follow} open={ws.open} who={ws.who} />
       : <Callout tone="neutral">Chỉ trưởng nhóm và người giữ quỹ xem được tiền về.</Callout>;
   if (section === "handovers") return <Handovers ws={ws} fund={fund} actor={actor} />;
   return <Closures ws={ws} trip={trip} fund={fund} actor={actor} onTarget={onTarget} />;
@@ -125,8 +127,8 @@ function destinationSummary(row: Destination): SummaryRow[] {
 
 function Destinations({ ws, fund, actor }: { ws: FundWorkspace; fund: Fund; actor: FinanceActor }) {
   const api = useApi();
-  const version = fund.finance_version;
-  const destinations = useResource(useCallback((signal: AbortSignal) => { void version; return api.finance.destinations(fund.id, signal); }, [api, fund.id, version]));
+  const destinations = useResource(useCallback((signal: AbortSignal) => api.finance.destinations(fund.id, signal), [api, fund.id]));
+  useFollow(ws.follow, destinations.refresh);
   const open = (spec: FinanceFormSpec) => ws.open(spec);
   return (
     <View className="gap-3">
@@ -182,11 +184,8 @@ function useMembers(ws: FundWorkspace): Membership[] {
 function Refunds({ ws, fund, actor }: { ws: FundWorkspace; fund: Fund; actor: FinanceActor }) {
   const api = useApi();
   const members = useMembers(ws);
-  const version = fund.finance_version;
-  const refunds = useResource(useCallback((signal: AbortSignal) => {
-    void version;
-    return collectPages((cursor) => api.finance.list(fund.id, "refunds", cursor, signal), signal);
-  }, [api, fund.id, version]));
+  const refunds = useResource(useCallback((signal: AbortSignal) => collectPages((cursor) => api.finance.list(fund.id, "refunds", cursor, signal), signal), [api, fund.id]));
+  useFollow(ws.follow, refunds.refresh);
   const active = members.filter((member) => !member.left_at);
   const context: RefundContext = {
     holderUserId: fund.holder_user_id,
@@ -244,80 +243,73 @@ function Refunds({ ws, fund, actor }: { ws: FundWorkspace; fund: Fund; actor: Fi
 }
 
 const handoverStatus: Record<HolderHandover["status"], string> = {
-  NOMINATED: "Chờ người được đề cử đồng ý", ACCEPTED: "Chờ hai bên xác nhận", COMPLETED: "Đã hoàn tất", CANCELLED: "Đã hủy",
+  NOMINATED: "Chờ người được đề cử đồng ý", ACCEPTED: "Chờ hai bên xác nhận", COMPLETED: "Đã hoàn tất", CANCELLED: "Đã huỷ",
 };
 
 function Handovers({ ws, fund, actor }: { ws: FundWorkspace; fund: Fund; actor: FinanceActor }) {
-  const api = useApi();
   const members = useMembers(ws);
-  const version = fund.finance_version;
-  const handovers = useResource(useCallback((signal: AbortSignal) => { void version; return api.finance.handovers(fund.id, signal); }, [api, fund.id, version]));
-  const active = members.filter((member) => !member.left_at);
-  const openHandover = handovers.data?.find((row) => row.status === "NOMINATED" || row.status === "ACCEPTED");
+  const handovers = ws.handovers;
+  const { active, past } = splitHandovers(handovers.data ?? []);
   const userId = ws.userId;
   return (
     <View className="gap-3">
       <InfoCard rows={[{ label: "Người giữ quỹ hiện tại", value: fund.holder_user_id === userId ? "Bạn" : ws.who(fund.holder_user_id) }]} />
-      {actor.owner && actor.writable && !openHandover && !handovers.loading && (
-        <Button label="Đề cử người giữ quỹ mới" icon={UserRoundCog} size="md" disabled={ws.locked || active.length < 2} onPress={() => ws.open(handoverCreateForm(fund, members, userId))} />
+      {actor.owner && actor.writable && handovers.data && !active && !handovers.loading && (
+        <Button label="Đề cử người giữ quỹ mới" icon={UserRoundCog} size="md" disabled={ws.locked || members.filter((member) => !member.left_at).length < 2} onPress={() => ws.open(handoverCreateForm(fund, members, userId))} />
       )}
       <ResourceState loading={handovers.loading} error={handovers.error} hasData={!!handovers.data} onRetry={() => void handovers.reload()} />
       {handovers.data && !handovers.data.length && <EmptyState icon={UserRoundCog} title="Chưa có lần bàn giao nào" />}
-      {handovers.data?.map((row) => {
-        const old = row.old_holder_user_id === userId, next = row.new_holder_user_id === userId, party = actor.owner || old || next;
-        const pending = row.status === "NOMINATED" || row.status === "ACCEPTED";
-        const actions: ("accept" | "refresh-snapshot" | "confirm" | "cancel")[] = [];
-        if (actor.writable && pending) {
-          if (row.status === "NOMINATED" && next) actions.push("accept");
-          if (row.status === "ACCEPTED" && row.snapshot_stale && party) actions.push("refresh-snapshot");
-          if (row.status === "ACCEPTED" && !row.snapshot_stale && ((old && !row.old_holder_confirmed_at) || (next && !row.new_holder_confirmed_at))) actions.push("confirm");
-          if (party) actions.push("cancel");
-        }
-        return (
-          <View key={row.id} className="gap-2.5 rounded-card border border-border bg-surface p-4">
-            <View className="flex-row items-start justify-between gap-2">
-              <Text className="flex-1 font-sans-bold text-[15px] text-ink">{ws.who(row.old_holder_user_id)} → {ws.who(row.new_holder_user_id)}</Text>
-              <Badge label={handoverStatus[row.status]} tone={row.status === "COMPLETED" ? "success" : row.status === "CANCELLED" ? "neutral" : "warning"} />
-            </View>
-            <Text className="font-sans text-[12px] text-muted-foreground">{historyTimeLabel(row.created_at, "Asia/Ho_Chi_Minh")}</Text>
-            {row.snapshot && (
-              <InfoCard rows={[{ label: "Số dư khi chốt", value: money(row.snapshot.current_balance) }, { label: "Có thể chi", value: money(row.snapshot.available_balance) }]} />
-            )}
-            {row.status === "ACCEPTED" && row.snapshot_stale && <Callout tone="warning">Số liệu quỹ đã thay đổi sau khi chốt. Cập nhật bản chốt rồi hai bên xác nhận lại.</Callout>}
-            {row.status === "ACCEPTED" && !row.snapshot_stale && (
-              <InfoCard
-                rows={[
-                  { label: "Người giữ quỹ cũ", value: row.old_holder_confirmed_at ? "Đã xác nhận" : "Chưa xác nhận" },
-                  { label: "Người giữ quỹ mới", value: row.new_holder_confirmed_at ? "Đã xác nhận" : "Chưa xác nhận" },
-                ]}
-              />
-            )}
-            {row.cancellation_reason && <Text className="font-sans text-[13px] text-muted-foreground">Lý do hủy: {row.cancellation_reason}</Text>}
-            {!!actions.length && (
-              <View className="flex-row flex-wrap gap-2">
-                {actions.map((action) => {
-                  const spec = handoverActionForm(fund, row, action, ws.who, userId);
-                  return <Button key={action} label={spec.title} size="sm" variant={action === "cancel" ? "ghost" : "outline"} disabled={ws.locked} onPress={() => ws.open(spec)} />;
-                })}
-              </View>
-            )}
+      {active && <ActiveHandover ws={ws} fund={fund} actor={actor} row={active} />}
+      {!!past.length && <Text accessibilityRole="header" className="px-1 pt-1 font-sans-extrabold text-[11px] uppercase tracking-[1.3px] text-muted-foreground">Lịch sử bàn giao</Text>}
+      {past.map((row) => (
+        <View key={row.id} className="gap-1 rounded-card border border-border bg-surface-muted p-4">
+          <View className="flex-row items-start justify-between gap-2">
+            <Text className="flex-1 font-sans-semibold text-[14px] text-foreground">{pastHandoverTitle(row, ws.who)}</Text>
+            <Badge label={handoverStatus[row.status]} tone={row.status === "COMPLETED" ? "success" : "neutral"} />
           </View>
-        );
-      })}
+          <Text className="font-sans text-[12px] text-muted-foreground">{historyTimeLabel(row.completed_at ?? row.cancelled_at ?? row.updated_at, "Asia/Ho_Chi_Minh")}</Text>
+          {row.status === "CANCELLED" && row.cancellation_reason && <Text className="font-sans text-[13px] text-muted-foreground">Lý do huỷ: {row.cancellation_reason}</Text>}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** The handover under way: whose turn it is, the money to hand over, and what this person can do. */
+function ActiveHandover({ ws, fund, actor, row }: { ws: FundWorkspace; fund: Fund; actor: FinanceActor; row: HolderHandover }) {
+  const viewer = { userId: ws.userId, owner: actor.owner };
+  const story = handoverStory(row, ws.who, ws.userId);
+  const actions = actor.writable ? handoverActions(row, viewer) : [];
+  const money = handoverMoneyRows(row);
+  return (
+    <View className="gap-2.5 rounded-card border border-border bg-surface p-4">
+      <View className="flex-row items-start justify-between gap-2">
+        <Text className="flex-1 font-sans-bold text-[15px] text-ink">Đang bàn giao</Text>
+        <Badge label={handoverStatus[row.status]} tone="warning" />
+      </View>
+      <Text accessibilityLiveRegion="polite" className="font-sans-medium text-[14px] leading-[20px] text-foreground">{story.text}</Text>
+      <Text className="font-sans text-[13px] leading-[19px] text-muted-foreground">{story.duty}</Text>
+      {!!money.length && <InfoCard rows={money} />}
+      {confirmationOutstanding(row) && <Callout tone="info">{HANDOVER_CANCEL_BLOCKED}</Callout>}
+      {!!actions.length && (
+        <View className="flex-row flex-wrap gap-2">
+          {actions.map((action) => {
+            const spec = handoverActionForm(fund, row, action, ws.who, viewer);
+            return <Button key={action} label={spec.title} size="sm" variant={action === "cancel" || action === "dispute" ? "ghost" : "outline"} disabled={ws.locked} onPress={() => ws.open(spec)} />;
+          })}
+        </View>
+      )}
     </View>
   );
 }
 
 function Closures({ ws, trip, fund, actor, onTarget }: { ws: FundWorkspace; trip: Trip; fund: Fund; actor: FinanceActor; onTarget(target: ChecklistTarget): void }) {
   const api = useApi();
-  const version = fund.finance_version;
-  const closures = useResource(useCallback((signal: AbortSignal) => {
-    void version;
-    return collectPages((cursor) => api.finance.list(fund.id, "closures", cursor, signal), signal);
-  }, [api, fund.id, version]));
+  const closures = useResource(useCallback((signal: AbortSignal) => collectPages((cursor) => api.finance.list(fund.id, "closures", cursor, signal), signal), [api, fund.id]));
+  useFollow(ws.follow, closures.refresh);
   return (
     <View className="gap-3">
-      {actor.writable && <ClosureChecklist fund={fund} canRequest={actor.owner} locked={ws.locked} onRequest={() => ws.open(closureForm(fund))} onOpen={onTarget} />}
+      {actor.writable && <ClosureChecklist fund={fund} canRequest={actor.owner} locked={ws.locked} follow={ws.follow} onRequest={() => ws.open(closureForm(fund))} onOpen={onTarget} />}
       <Text accessibilityRole="header" className="px-1 pt-1 font-sans-extrabold text-[11px] uppercase tracking-[1.3px] text-muted-foreground">Các lần chốt quỹ</Text>
       <ResourceState loading={closures.loading} error={closures.error} hasData={!!closures.data} onRetry={() => void closures.reload()} />
       {closures.data && !closures.data.length && <EmptyState icon={Archive} title="Chưa có lần chốt quỹ" />}

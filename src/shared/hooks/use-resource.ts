@@ -42,16 +42,24 @@ export function useResource<T>(loader: (signal: AbortSignal) => Promise<T>, enab
       }
     }
   }, [enabled, loader]);
-  /** Background update: keeps current data and loading state; a failure is ignored. */
-  const refresh = useCallback(async () => {
-    if (!enabled || reloading.current || background.current) return;
+  /**
+   * Background update: keeps current data and loading state; a failure is ignored. True once fresh
+   * data is shown. `restart` replaces a background read already on its way.
+   */
+  const refresh = useCallback(async (restart = false) => {
+    if (!enabled || reloading.current || (background.current && !restart)) return false;
+    background.current?.abort();
     const controller = new AbortController();
     background.current = controller;
     try {
       const value = await loader(controller.signal);
-      if (!controller.signal.aborted) setData(value);
+      if (controller.signal.aborted) return false;
+      setData(value);
+      setError(undefined);
+      return true;
     } catch {
       // The next tick or a manual reload retries.
+      return false;
     } finally {
       if (background.current === controller) background.current = null;
     }

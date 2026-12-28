@@ -23,8 +23,9 @@ import { EmptyScene } from "@/shared/ui/empty-scene";
 import { WaterCard } from "../components/water-card";
 import { ContributionList, ExpenseList, LedgerList } from "../components/fund-records";
 import { contributionRequestForm, enableForm, expenseForm } from "../forms";
-import { balanceLabel, contributionSummary, money } from "../model";
+import { balanceLabel, contributionRequestBlock, contributionSummary, money } from "../model";
 import type { Fund } from "../types";
+import { useFollow } from "../use-fund-sync";
 import { useFundWorkspace, type FundWorkspace } from "../use-fund-workspace";
 
 type Tab = "expenses" | "contributions" | "ledger";
@@ -85,6 +86,7 @@ function OpenFund({ ws, fund, trip }: { ws: FundWorkspace; fund: Fund; trip: Tri
   const writable = !!actor?.writable;
   const owner = !!actor?.owner, holder = !!actor?.holder;
   const destinations = useResource(useCallback((signal: AbortSignal) => api.finance.destinations(fund.id, signal), [api, fund.id]), (owner || holder) && writable);
+  useFollow(ws.follow, destinations.refresh);
   const confirmed = destinations.data?.filter((row) => row.active && row.confirmed_by_holder_at) ?? [];
   const eligible = destinations.data?.filter((row) => paymentSandboxEnabled || row.destination_type === "VIETQR");
 
@@ -102,7 +104,10 @@ function OpenFund({ ws, fund, trip }: { ws: FundWorkspace; fund: Fund; trip: Tri
   const waterFull = budget ? Number(budget) : Math.max(Number(contributed ?? 0), Number(fund.current_balance));
   const recorder = ws.members.data?.find((member) => member.user_id === userId)?.display_name || ws.who(userId);
   const addExpense = () => { setTab("expenses"); ws.open(expenseForm(fund, trip.timezone, recorder)); };
-  const createRound = owner && writable && eligible && ws.members.data
+  const roundBlock = owner && writable ? contributionRequestBlock(fund, ws.handovers.data) : undefined;
+  // The missing account has its own notice above the buttons.
+  const needsAccount = !!destinations.data && !confirmed.length;
+  const createRound = !roundBlock && owner && writable && eligible && ws.members.data
     ? () => { setTab("contributions"); ws.open(contributionRequestForm(fund, ws.members.data!, eligible, userId, trip.timezone)); }
     : undefined;
   const manage = (section?: string) => router.push({ pathname: "/trip/[id]/fund-manage", params: section ? { id: trip.id, section } : { id: trip.id } });
@@ -210,10 +215,11 @@ function OpenFund({ ws, fund, trip }: { ws: FundWorkspace; fund: Fund; trip: Tri
         <FlyIn>
           <View className="flex-row gap-2.5">
             {writable && <Button label="Ghi khoản chi" icon={Plus} block={false} className="flex-1" disabled={ws.locked} onPress={addExpense} />}
-            {owner && writable && (
-              <Button label="Tạo đợt góp" icon={HandCoins} variant="outline" block={false} className="flex-1" disabled={ws.locked || !createRound || !confirmed.length || destinations.loading} onPress={createRound} />
+            {owner && writable && !roundBlock && !needsAccount && (
+              <Button label="Tạo đợt góp" icon={HandCoins} variant="outline" block={false} className="flex-1" disabled={ws.locked || !createRound || destinations.loading} onPress={createRound} />
             )}
           </View>
+          {roundBlock && !needsAccount && <View className="pt-2.5"><Callout icon={Clock3} tone="neutral">{roundBlock}</Callout></View>}
         </FlyIn>
       )}
 

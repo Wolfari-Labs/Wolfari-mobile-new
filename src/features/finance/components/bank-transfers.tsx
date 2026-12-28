@@ -14,6 +14,7 @@ import { bankTransferResolutionLabels, bankTransferResolveForm } from "../forms"
 import { historyTimeLabel } from "../history-labels";
 import { money } from "../model";
 import type { BankTransfer, Fund } from "../types";
+import { useFollow, type Follow } from "../use-fund-sync";
 
 const statusLabel: Record<BankTransfer["processing_status"], [string, Tone]> = {
   MATCHED: ["Đã ghi vào quỹ", "success"],
@@ -36,22 +37,20 @@ const reviewText: Record<string, string> = {
 };
 
 /** Owner/Holder view of money that reached the fund's bank account through SePay. */
-export function BankTransfers({ fund, timezone, holder, writable, locked, open, who }: {
+export function BankTransfers({ fund, timezone, holder, writable, locked, follow, open, who }: {
   fund: Fund;
   timezone: string;
   holder: boolean;
   writable: boolean;
   locked: boolean;
+  follow: Follow;
   open(spec: FinanceFormSpec): void;
   who(userId: string): string;
 }) {
   const api = useApi();
-  const { id, finance_version } = fund;
-  const rows = useResource(useCallback((signal: AbortSignal) => {
-    // Resolving a transfer advances the fund version while this panel stays mounted.
-    void finance_version;
-    return api.finance.bankTransfers(id, signal);
-  }, [api, id, finance_version]));
+  const { id } = fund;
+  const rows = useResource(useCallback((signal: AbortSignal) => api.finance.bankTransfers(id, signal), [api, id]));
+  useFollow(follow, rows.refresh);
   const review = rows.data?.filter((row) => row.processing_status === "NEEDS_REVIEW").length ?? 0;
   return (
     <View className="gap-3">

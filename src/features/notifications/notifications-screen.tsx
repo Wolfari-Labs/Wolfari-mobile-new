@@ -98,7 +98,7 @@ function Inbox({ userId, filter, setFilter }: { userId?: string; filter: Filter;
         setError(errorMessage(cause));
       }
     }
-    openNotification({ type: item.type, trip_id: item.trip_id });
+    openNotification({ type: item.type, trip_id: item.trip_id, target: item.target });
     void resource.reload();
     void unread.reload();
   }

@@ -11,7 +11,6 @@ import type { Trip } from "@/features/trips/types";
 import { ApiError } from "@/shared/api/api-client";
 import { useApi } from "@/shared/api/use-api";
 import { getApiBaseUrl } from "@/shared/config/env";
-import { useLiveVersion } from "@/shared/hooks/use-live-version";
 import { useResource } from "@/shared/hooks/use-resource";
 import { operationCommitted } from "@/shared/operations/controller";
 import { useTripOperation } from "@/shared/operations/use-trip-operation";
@@ -24,9 +23,11 @@ import { MomoPaymentSheet, PayosPaymentSheet } from "./components/payment-sheets
 import { fundTotals } from "./expense-categories";
 import type { FinanceFormSpec } from "./form-spec";
 import { closureActionForm, expenseForm } from "./forms";
-import { expenseActions, financeActor } from "./model";
+import { rebaseCommand } from "./fund-sync";
+import { expenseActions, financeActor, instructionStopped } from "./model";
 import { PAYOS_ATTEMPT_TITLE, payosReturnPage } from "./payos";
-import type { Closure, Contribution, Expense, PaymentAttempt } from "./types";
+import type { Closure, Contribution, Expense, Fund, PaymentAttempt } from "./types";
+import { useFollow, useFundSync } from "./use-fund-sync";
 
 const EXPENSE_TITLES = new Set(["Ghi nhận khoản chi", "Sửa khoản chi", "Tạo khoản chi"]);
 
@@ -40,7 +41,8 @@ export function useFundWorkspace(trip: Trip | undefined, tripId: string) {
   const { profile } = useSession();
   const userId = profile?.id ?? "";
   const operation = useTripOperation(tripId);
-  const [form, setForm] = useState<FinanceFormSpec>();
+  /** `seen` is the fund the form was built from. */
+  const [form, setForm] = useState<{ spec: FinanceFormSpec; seen?: Fund }>();
   const [instruction, setInstruction] = useState<Contribution>();
   const [momoAttempt, setMomoAttempt] = useState<PaymentAttempt>();
   const [payosAttempt, setPayosAttempt] = useState<PaymentAttempt>();
@@ -61,17 +63,17 @@ export function useFundWorkspace(trip: Trip | undefined, tripId: string) {
   }, [api, tripId]), !!trip && !!userId);
   const fund = fundResource.data ?? undefined;
   const members = useResource(useCallback((signal: AbortSignal) => collectPages((cursor) => api.trips.members(tripId, cursor, signal), signal), [api, tripId]), !!trip);
-  const fundId = fund?.id, financeVersion = fund?.finance_version;
+  const fundId = fund?.id;
   // Trips are small: every list is read whole so the totals, day groups and "you owe" are exact.
   const records = useResource(useCallback(async (signal: AbortSignal) => {
-    void financeVersion; // Every write bumps the version; read again then.
     const [expenses, requests, transactions] = await Promise.all([
       collectPages((cursor) => api.finance.list(fundId!, "expenses", cursor, signal), signal),
       collectPages((cursor) => api.finance.list(fundId!, "contribution-requests", cursor, signal), signal),
       collectPages((cursor) => api.finance.list(fundId!, "transactions", cursor, signal), signal),
     ]);
     return { expenses, requests, transactions, totals: fundTotals(transactions) };
-  }, [api, fundId, financeVersion]), !!fundId);
+  }, [api, fundId]), !!fundId);
+  const handovers = useResource(useCallback((signal: AbortSignal) => api.finance.handovers(fundId!, signal), [api, fundId]), !!fundId);
 
   const owner = trip?.current_membership.role === "OWNER";
   const archived = trip?.lifecycle === "ARCHIVED";
@@ -79,19 +81,36 @@ export function useFundWorkspace(trip: Trip | undefined, tripId: string) {
   const locked = operation.locked || fundResource.loading || !!fundResource.error || attemptLoading;
   const who = userNamer(members.data, userId);
   const open = useCallback((spec: FinanceFormSpec) => {
-    if (!operation.locked && !fundResource.loading && !fundResource.error) setForm(spec);
-  }, [operation.locked, fundResource.loading, fundResource.error]);
+    if (!operation.locked && !fundResource.loading && !fundResource.error) setForm({ spec, seen: fund });
+  }, [operation.locked, fundResource.loading, fundResource.error, fund]);
 
-  const reloadFund = fundResource.reload, reloadMembers = members.reload, reloadRecords = records.reload;
-  const refreshFund = fundResource.refresh, refreshMembers = members.refresh;
-  const reload = useCallback(async () => { await Promise.all([reloadFund(), reloadMembers(), reloadRecords()]); }, [reloadFund, reloadMembers, reloadRecords]);
-  useLiveVersion({
-    known: fund?.finance_version,
-    probe: async (signal) => (await api.finance.fund(tripId, signal))?.finance_version,
-    onChange: () => { void Promise.all([refreshFund(), refreshMembers()]).then(() => toast.info("Quỹ vừa được cập nhật theo thay đổi mới của nhóm.")); },
-    enabled: !!fund && !operation.pending && !form && !closureId && !instruction && !operation.locked && !operation.busy && !attemptLoading && !fundResource.loading,
-    intervalMs: 5000,
+  const showFund = fundResource.setData, showHandovers = handovers.setData;
+  // Forms and sheets stay open: they keep their text, and a write is checked against the new figures.
+  const sync = useFundSync({
+    allowed: fundResource.data !== undefined && !fundResource.loading && !fundResource.error && !operation.locked && !attemptLoading,
+    shown: { fund: fundResource.data, handovers: handovers.data },
+    read: async (signal) => {
+      const [next, steps, closures] = await Promise.all([
+        api.finance.fund(tripId, signal),
+        // An older server may not list handovers: the fund still updates.
+        fundId ? api.finance.handovers(fundId, signal).catch(() => undefined) : undefined,
+        fundId && fund?.status === "CLOSING" ? collectPages((cursor) => api.finance.list(fundId, "closures", cursor, signal), signal).catch(() => undefined) : undefined,
+      ]);
+      return { fund: next, handovers: steps, closures };
+    },
+    show: (next) => {
+      if (next.fund !== undefined) showFund(next.fund);
+      if (next.handovers) showHandovers(next.handovers);
+    },
   });
+  useFollow(sync.follow, members.refresh);
+  useFollow(sync.follow, records.refresh);
+  const reloadFund = fundResource.reload, reloadMembers = members.reload, reloadRecords = records.reload, reloadHandovers = handovers.reload;
+  const refreshMembers = members.refresh, refreshRecords = records.refresh;
+  const reload = useCallback(async () => {
+    await Promise.all([reloadFund(), reloadMembers(), reloadRecords(), reloadHandovers()]);
+    void sync.moved([refreshMembers, refreshRecords]);
+  }, [reloadFund, reloadMembers, reloadRecords, reloadHandovers, refreshMembers, refreshRecords, sync]);
 
   // A committed write: release it, read the fund again and say what happened.
   const completed = operation.pending?.kind === "finance" && operationCommitted(operation.pending) ? operation.pending : undefined;
@@ -112,7 +131,7 @@ export function useFundWorkspace(trip: Trip | undefined, tripId: string) {
         toast.success("Đã lưu khoản chi", {
           title: completed.title,
           action: row && actor && fund && trip && expenseActions(row, actor).includes("edit")
-            ? { label: "Sửa tiếp", onPress: () => setForm(expenseForm(fund, trip.timezone, who(userId), row)) }
+            ? { label: "Sửa tiếp", onPress: () => setForm({ spec: expenseForm(fund, trip.timezone, who(userId), row), seen: fund }) }
             : undefined,
         });
       } else if (completed.title !== PAYOS_ATTEMPT_TITLE && completed.title !== "Góp quỹ qua MoMo Test") {
@@ -165,14 +184,21 @@ export function useFundWorkspace(trip: Trip | undefined, tripId: string) {
     ? "Đóng bản chốt để kiểm tra trạng thái yêu cầu trước ở màn quỹ."
     : locked ? "Đóng bản chốt và tải lại quỹ để cập nhật dữ liệu trước khi xác nhận." : undefined;
 
+  // What an open form or QR is about, as the server has it now.
+  const contributions = records.data?.requests.flatMap((request) => request.contributions) ?? [];
+  const seenRows = [...contributions, ...(records.data?.expenses ?? []), ...(handovers.data ?? [])];
+  const liveInstruction = instruction && (contributions.find((row) => row.id === instruction.id) ?? instruction);
+
   const sheets = (
     <>
-      {form && <FinanceForm spec={form} busy={operation.busy} onSubmit={(input) => operation.submitForm(input)} onClose={() => setForm(undefined)} />}
+      {form && <FinanceForm spec={form.spec} busy={operation.busy} onSubmit={(input) => operation.submitForm(rebaseCommand(input, form.seen, fund, seenRows))} onClose={() => setForm(undefined)} />}
       {instruction && (
         <InstructionSheet
           contributionId={instruction.id}
+          stopped={instructionStopped(liveInstruction!, who)}
+          follow={sync.follow}
           onClose={() => setInstruction(undefined)}
-          onPayos={!locked && actor?.writable && instruction.member_user_id === userId ? () => void payPayos(instruction) : undefined}
+          onPayos={!locked && actor?.writable && instruction.member_user_id === userId ? () => void payPayos(liveInstruction!) : undefined}
         />
       )}
       {payosAttempt && (
@@ -202,6 +228,7 @@ export function useFundWorkspace(trip: Trip | undefined, tripId: string) {
           writable={!archived && !trip?.current_membership.left_at}
           busy={operation.busy}
           blockedReason={closureBlockedReason}
+          follow={sync.follow}
           onClose={() => setClosureId(undefined)}
           onAction={(row, action) => void actOnClosure(row, action)}
         />
@@ -210,8 +237,8 @@ export function useFundWorkspace(trip: Trip | undefined, tripId: string) {
   );
 
   return {
-    tripId, userId, trip, fund, fundResource, members, records, operation, actor, owner, archived, locked, who,
-    open, reload, finish, paymentError, sheets,
+    tripId, userId, trip, fund, fundResource, members, records, handovers, operation, actor, owner, archived, locked, who,
+    open, reload, finish, follow: sync.follow, paymentError, sheets,
     showInstruction: setInstruction,
     pay: (item: Contribution) => void payMomo(item),
     showClosure: setClosureId,

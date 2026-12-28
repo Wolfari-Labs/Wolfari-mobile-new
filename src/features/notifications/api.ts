@@ -4,6 +4,8 @@ export type AppNotification = {
   id: string; type: string; title: string; body: string;
   trip_id: string | null; source_id: string | null;
   status: "CREATED" | "AVAILABLE" | "CANCELLED"; created_at: string; read_at: string | null;
+  /** Absent on older servers. */
+  target?: { screen: string; trip_id: string | null; resource_type: string | null; resource_id: string | null } | null;
 };
 
 export const notificationGroups = ["INVITATION", "PLAN", "PACKING", "CONTRIBUTION", "CLOSURE", "PRICE"] as const;
