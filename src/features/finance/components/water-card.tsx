@@ -38,8 +38,10 @@ export function WaterCard({ balance, full, children }: { balance: number; full: 
   };
   const frame = useFrameCallback((info) => {
     const dt = Math.min(0.05, (info.timeSincePreviousFrame ?? 16) / 1000);
-    const next = { ...water.get() };
-    next.coins = next.coins.map((coin) => ({ ...coin }));
+    const current = water.get();
+    const next: Water = { ...current, coins: [] };
+    // React Compiler can hoist a map callback onto the JS thread, where a UI worklet can't call it.
+    for (const coin of current.coins) next.coins.push({ ...coin });
     // A finger on the card keeps the clock going even before it has pulled.
     const moving = stepWater(next, dt, { ...size.get(), full: fullness.get() }, pull.get()) || held.get();
     water.set(next);
