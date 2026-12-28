@@ -3,7 +3,7 @@ import { memberName } from "../trips/model/member-name.ts";
 import { financeCommands as commands } from "./api.ts";
 import type { FinanceFormSpec } from "./form-spec";
 import { handoverActionLabel, handoverCash, handoverMoneyRows, type HandoverAction, type HandoverViewer } from "./handover.ts";
-import { eligibleDestinations, money, parseMoney, previousHolderQuestion, requiredText } from "./model.ts";
+import { eligibleDestinations, money, parseMoney, previousHolderQuestion, refundPayer, requiredText } from "./model.ts";
 import { dateLabel, timeLabel, parseDate, localTimestamp } from "../trips/utils.ts";
 import type { BankTransfer, BankTransferResolution, Closure, Contribution, ContributionRequest, Destination, Expense, Fund, HolderHandover, Refund } from "./types";
 import type { PaymentQr } from "../payments/model/payment-qr";
@@ -46,7 +46,7 @@ export const actionLabels: Record<string, string> = {
   reissue: "Cấp mã mới", amount: "Sửa số tiền", waive: "Miễn khoản góp", cancel: "Hủy", "report-transfer": "Báo đã chuyển tiền", "confirm-received": "Xác nhận đã nhận đủ",
   "reject-transfer": "Từ chối báo chuyển", reverse: "Đảo giao dịch", edit: "Sửa khoản chi", delete: "Xóa khoản chi nháp",
   submit: "Gửi duyệt khoản chi", withdraw: "Rút đề nghị chi", confirm: "Xác nhận đã chi", reject: "Từ chối khoản chi",
-  "report-paid": "Báo đã hoàn tiền", "confirm-nonreceipt": "Báo chưa nhận tiền", "request-reversal": "Yêu cầu đảo hoàn tiền", "consent-reversal": "Đồng ý đảo hoàn tiền",
+  "report-paid": "Báo đã hoàn tiền", "confirm-nonreceipt": "Báo chưa nhận tiền", "request-reversal": "Yêu cầu đảo hoàn tiền", "consent-reversal": "Đồng ý đảo hoàn tiền", "cancel-reversal": "Không đồng ý đảo",
   "assign-verifier": "Chỉ định người kiểm chứng",
 };
 /** Contributions name these steps their own way; refunds and expenses keep the shared words. */
@@ -188,9 +188,41 @@ export function refundForm(fund: Fund, members: Membership[], self: string): Fin
   return { title: "Tạo hoàn tiền", description: "Tiền chỉ ghi chi khi người nhận xác nhận đã nhận; app không chuyển tiền hộ.", fields: [{ key: "member", label: "Người nhận hoàn", options: memberOptions(members, self) }, amountField, reasonField],
     build: values => { if (!members.some(row => row.user_id === values.member && !row.left_at)) throw new Error("Chọn người nhận đang tham gia."); return commands.refund(fund, { member_user_id: values.member, amount: parseMoney(values.amount ?? ""), reason: text(values.reason ?? "", "Lý do") }); } };
 }
-export function refundActionForm(fund: Fund, row: Refund, action: Parameters<typeof commands.refundAction>[2], who: Namer = unnamedMember): FinanceFormSpec {
+type RefundAction = Parameters<typeof commands.refundAction>[2];
+/** The Holder withdraws a reversal they asked for; the recipient refuses it. Someone who is both withdraws. */
+export function refundActionLabel(row: Refund, action: RefundAction | "assign-verifier", holder: boolean) {
+  if (action === "cancel" && row.previous_holder_confirmation_required) return "Đã nhận lại tiền";
+  if (action === "cancel-reversal" && holder) return "Rút yêu cầu đảo";
+  if (action === "assign-verifier" && row.verifier_user_id) return "Đổi người kiểm chứng";
+  return actionLabels[action];
+}
+export function refundActionForm(fund: Fund, row: Refund, action: RefundAction, who: Namer = unnamedMember, userId?: string): FinanceFormSpec {
+  const title = refundActionLabel(row, action, fund.holder_user_id === userId);
+  const facts = [{ label: "Số tiền", value: money(row.amount) }, { label: "Người nhận", value: who(row.member_user_id) }];
+  if (action === "cancel" && row.previous_holder_confirmation_required) {
+    const payer = refundPayer(row, who), name = who(row.member_user_id);
+    return {
+      title,
+      description: `${payer} báo đã hoàn ${money(row.amount)} cho ${name} nhưng ${name} chưa nhận được. Chỉ xác nhận khi ${payer} đã đưa lại cho bạn đủ khoản này. Khoản hoàn sẽ được huỷ, tiền ở lại quỹ.`,
+      summary: facts,
+      fields: [{ key: "verified", label: "Đối chiếu giao dịch", multiple: true,
+        options: [{ value: "yes", label: `Tôi đã nhận đủ khoản tiền này từ ${payer}.` }] }, reasonField],
+      build: values => {
+        if (values.verified !== "yes") throw new Error(`Cần xác nhận bạn đã nhận đủ khoản tiền này từ ${payer}.`);
+        return commands.refundAction(fund, row, action, text(values.reason ?? "", "Lý do"), { previous_holder_transfer_confirmed: true });
+      },
+    };
+  }
+  if (action === "cancel-reversal") {
+    return {
+      title, review: false, description: "Khoản hoàn giữ nguyên là đã nhận. Số dư quỹ không đổi.",
+      summary: [...facts, ...(row.reversal_reason ? [{ label: "Lý do yêu cầu đảo", value: row.reversal_reason, stacked: true }] : [])],
+      fields: [reasonField],
+      build: values => commands.refundAction(fund, row, action, text(values.reason ?? "", "Lý do")),
+    };
+  }
   const reason = ["confirm-nonreceipt", "cancel", "request-reversal", "reverse"].includes(action);
-  return { title: actionLabels[action], review: false, description: `${money(row.amount)} · Người nhận: ${who(row.member_user_id)}. ${action === "reverse" ? (row.reversal_reason ? "Lý do đảo được điền sẵn từ yêu cầu đảo mà người nhận đã đồng ý; giữ nguyên để máy chủ chấp nhận." : "Nhập đúng lý do của yêu cầu đảo đã được người nhận đồng ý.") : action === "consent-reversal" ? `Chỉ đồng ý sau khi đã trao đổi lý do với người giữ quỹ${row.reversal_reason ? ` (lý do: ${row.reversal_reason})` : ""}. Đây là đồng ý đảo sổ, không phải tự thu hồi tiền ngân hàng.` : action === "confirm-received" ? "Chỉ xác nhận sau khi đã kiểm tra tiền thực sự đã được hoàn." : "Người giữ quỹ báo trả; người nhận (hoặc người kiểm chứng) xác nhận đã nhận đủ. Hủy khoản đã báo trả cần người nhận báo chưa nhận trước."}`,
+  return { title, review: false, description: `${money(row.amount)} · Người nhận: ${who(row.member_user_id)}. ${action === "reverse" ? (row.reversal_reason ? "Lý do đảo được điền sẵn từ yêu cầu đảo mà người nhận đã đồng ý; giữ nguyên để máy chủ chấp nhận." : "Nhập đúng lý do của yêu cầu đảo đã được người nhận đồng ý.") : action === "consent-reversal" ? `Chỉ đồng ý sau khi đã trao đổi lý do với người giữ quỹ${row.reversal_reason ? ` (lý do: ${row.reversal_reason})` : ""}. Đây là đồng ý đảo sổ, không phải tự thu hồi tiền ngân hàng.` : action === "confirm-received" ? "Chỉ xác nhận sau khi đã kiểm tra tiền thực sự đã được hoàn." : "Người giữ quỹ báo trả; người nhận (hoặc người kiểm chứng) xác nhận đã nhận đủ. Hủy khoản đã báo trả cần người nhận báo chưa nhận trước."}`,
     ...(action === "reverse" && row.reversal_reason ? { initial: { reason: row.reversal_reason } } : {}),
     fields: reason ? [reasonField] : [], destructive: ["cancel", "reverse", "request-reversal"].includes(action),
     build: values => commands.refundAction(fund, row, action, reason ? text(values.reason ?? "", "Lý do") : undefined) };

@@ -57,7 +57,7 @@ const expenseCommands = {
 const refundCommands = {
   ASSIGN_VERIFIER: "assign-verifier", REPORT_PAID: "report-paid", CONFIRM_RECEIVED: "confirm-received",
   CONFIRM_NONRECEIPT: "confirm-nonreceipt", CANCEL: "cancel", REQUEST_REVERSAL: "request-reversal",
-  CONSENT_REVERSAL: "consent-reversal", REVERSE: "reverse",
+  CONSENT_REVERSAL: "consent-reversal", CANCEL_REVERSAL: "cancel-reversal", REVERSE: "reverse",
 } as const;
 
 export function contributionActions(row: Contribution, actor: FinanceActor) {
@@ -147,6 +147,13 @@ export function refundActions(row: Refund, actor: FinanceActor, ctx?: RefundCont
     if (actor.holder && row.reversal_requested_at && row.reversal_consented_at) actions.push("reverse");
   }
   return actions;
+}
+/** Who paid this refund; an older server may not say. */
+export const refundPayer = (row: Refund, who: Namer) => row.payer_user_id ? who(row.payer_user_id) : "người giữ quỹ trước";
+/** For everybody but the Holder: the refund is stuck until the Holder has the money back. */
+export function refundReturnNotice(row: Refund, holderUserId: string, userId: string, who: Namer): string | undefined {
+  if (!row.previous_holder_confirmation_required || holderUserId === userId) return undefined;
+  return `Đang chờ ${who(holderUserId)} nhận lại ${money(row.amount)} từ ${refundPayer(row, who)}.`;
 }
 export const statusLabels: Record<string, string> = {
   OPEN: "Đang mở", CLOSING: "Đang chốt", CLOSED: "Đã đóng", PENDING: "Đang chờ",

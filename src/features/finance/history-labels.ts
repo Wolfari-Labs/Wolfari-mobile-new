@@ -39,6 +39,7 @@ const actions: Record<string, string> = {
   CONFIRM_REFUND_NONRECEIPT: "Báo chưa nhận hoàn tiền",
   REQUEST_REFUND_REVERSAL: "Đề nghị đảo hoàn tiền",
   CONSENT_REFUND_REVERSAL: "Đồng ý đảo hoàn tiền",
+  CANCEL_REFUND_REVERSAL: "Huỷ yêu cầu đảo khoản hoàn",
   REVERSE_REFUND: "Đảo hoàn tiền",
   ASSIGN_REFUND_VERIFIER: "Chỉ định người kiểm chứng hoàn tiền",
   CREATE_HOLDER_HANDOVER: "Đề cử người giữ quỹ mới",

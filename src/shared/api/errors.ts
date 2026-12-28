@@ -9,6 +9,7 @@ const conflicts: Record<string, string> = {
   OPERATION_NEEDS_REVIEW: "Một thao tác trước đó của nhóm đang chờ bộ phận vận hành kiểm tra. Chưa thể thay đổi quỹ cho đến khi kiểm tra xong.",
   TRIP_ARCHIVED: "Chuyến đi đã lưu trữ nên chỉ xem được, không thay đổi được quỹ.",
   DESTINATION_HOLDER_CHANGED: "Người giữ quỹ đã đổi nên mã này không còn dùng được. Đừng chuyển theo mã cũ, hãy chờ mã mới.",
+  PREVIOUS_HOLDER_CONFIRMATION_REQUIRED: "Khoản này đã qua tay người giữ quỹ trước. Tải lại quỹ, rồi xác nhận bạn đã nhận lại đủ tiền từ họ.",
 };
 
 export function errorMessage(error: unknown, fallback = "Chưa thể hoàn tất. Vui lòng thử lại."): string {

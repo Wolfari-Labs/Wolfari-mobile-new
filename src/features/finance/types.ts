@@ -57,6 +57,8 @@ export type Refund = ViewerActions & {
   payer_user_id?: string | null;
   next_confirmer_user_id?: string | null;
   verifier_required?: boolean;
+  /** A former Holder reported it paid and it never arrived: the current Holder cancels it once they have the money. */
+  previous_holder_confirmation_required?: boolean;
   id: string; fund_id: string; member_user_id: string; amount: Money; reason: string;
   status: "PENDING" | "HOLDER_REPORTED" | "CONFIRMED" | "CANCELLED" | "REVERSED";
   holder_reported_at: string | null; confirmed_at: string | null; nonreceipt_confirmed_at: string | null;

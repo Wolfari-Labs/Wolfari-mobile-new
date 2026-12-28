@@ -153,7 +153,7 @@ test("Expense/Refund/Closure commands use exact action paths, null clearing and 
   assert.equal(commands.expenseAction(fund, row, "delete").method, "DELETE");
   assert.equal(commands.expenseAction(fund, row, "delete").path, "/expenses/row%2Fid");
   for (const action of ["submit", "withdraw", "confirm", "reject", "reverse"]) assert.equal(commands.expenseAction(fund, row, action).path, `/expenses/row%2Fid/${action}`);
-  for (const action of ["report-paid", "confirm-received", "confirm-nonreceipt", "cancel", "request-reversal", "consent-reversal", "reverse"]) assert.equal(commands.refundAction(fund, row, action).path, `/refunds/row%2Fid/${action}`);
+  for (const action of ["report-paid", "confirm-received", "confirm-nonreceipt", "cancel", "request-reversal", "consent-reversal", "cancel-reversal", "reverse"]) assert.equal(commands.refundAction(fund, row, action).path, `/refunds/row%2Fid/${action}`);
   const closure = { ...row, snapshot_hash: "a".repeat(64) };
   assert.deepEqual(commands.closureAction(closure, "confirm").body, { snapshot_hash: closure.snapshot_hash });
   assert.deepEqual(commands.closureAction(closure, "cancel", "reason").body, { reason: "reason" });
